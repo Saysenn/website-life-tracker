@@ -60,9 +60,9 @@ export const EXPORT_SECTIONS = [
     columns: [
       { key: "providerEmail", label: "Provider email", width: 28 },
       { key: "providerPassword", label: "Provider password", type: "secret", width: 20 },
-      { key: "rdpKey", label: "RDP key", type: "secret", width: 22 },
+      { key: "rdpKey", label: "Server key", type: "secret", width: 22 },
       { key: "rdpHost", label: "Server IP", width: 16 },
-      { key: "rdpUsername", label: "RDP username", width: 15 },
+      { key: "rdpUsername", label: "Server username", width: 15 },
     ],
   },
   { key: "notes", label: "Notes", color: "slate", columns: [{ key: "notes", label: "Notes", width: 36 }] },

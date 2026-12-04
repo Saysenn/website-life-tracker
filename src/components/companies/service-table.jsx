@@ -24,7 +24,7 @@ export function statusSummary(rows) {
 
 const headClass = "px-2 py-1.5 text-left text-2xs font-medium text-ink-3";
 
-// RDP rows carry an extra account column, so payment waits for more room there
+// Server rows carry an extra account column, so payment waits for more room there
 const paymentCell = (service) => (service.key === "rdp" ? "@min-[108rem]:table-cell" : "@min-[84rem]:table-cell");
 
 export function ServiceTable({ service, rows, pricing, selectedId, onSelect, onRenewToday, onCloseService }) {

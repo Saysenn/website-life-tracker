@@ -233,7 +233,7 @@ export function ExportDialog({ open, onOpenChange, companies, groups }) {
         {hasSecrets && (
           <p className="flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning">
             <ShieldAlert className="mt-px size-[1.4rem] shrink-0" />
-            The file will hold passwords and RDP keys in plain text. Keep it somewhere safe.
+            The file will hold passwords and server keys in plain text. Keep it somewhere safe.
           </p>
         )}
       </div>

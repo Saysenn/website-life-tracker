@@ -331,7 +331,7 @@ export function CompanyForm({ company, options, pricing, today, defaultGroup, dr
             )}
             {service.key === "rdp" && (
               <Field
-                label="RDP key"
+                label="Server key"
                 htmlFor="company-digirdpPassword"
                 error={errors.digirdpPassword}
                 hint={company?.hasPassword ? "Saved. Leave empty to keep it." : "Stored encrypted, copied in one click"}
@@ -361,7 +361,7 @@ export function CompanyForm({ company, options, pricing, today, defaultGroup, dr
               </Field>
             )}
             {service.key === "rdp" && (
-              <Field label="RDP username" htmlFor="company-rdpUsername" error={errors.rdpUsername}>
+              <Field label="Server username" htmlFor="company-rdpUsername" error={errors.rdpUsername}>
                 <Input
                   id="company-rdpUsername"
                   value={values.rdpUsername}

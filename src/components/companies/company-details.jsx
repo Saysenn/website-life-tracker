@@ -189,7 +189,7 @@ function ServiceCard({ state, company, pricing, today, timezone, pending, onRene
           </div>
           {company.digirdpEmail ? <CopyText value={company.digirdpEmail} /> : <p className="mt-0.5 text-sm text-ink-4">Not set</p>}
           <p className="mt-1 text-2xs text-ink-4">
-            Password {company.hasProviderPassword ? "saved" : "not set"} · RDP key {company.hasPassword ? "saved" : "not set"}
+            Password {company.hasProviderPassword ? "saved" : "not set"} · Server key {company.hasPassword ? "saved" : "not set"}
           </p>
           {(company.rdpHost || company.rdpUsername) && (
             <div className="mt-2.5 grid grid-cols-2 gap-3">

@@ -1,5 +1,5 @@
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const LABEL = /^(user(name)?|email|login|account|pass(word)?|pw|rdp key|key)\s*[:=]\s*/i;
+const LABEL = /^(user(name)?|email|login|account|pass(word)?|pw|rdp key|server key|key)\s*[:=]\s*/i;
 
 export const normalizeName = (value) =>
   value

@@ -14,7 +14,7 @@ const validId = (value) => idSchema.safeParse(value).success;
 
 const SECRET_FIELDS = ["providerPassword", "digirdpPassword"];
 const SECRETS = {
-  key: { column: companies.digirdpPassword, missing: "No RDP key saved for this company." },
+  key: { column: companies.digirdpPassword, missing: "No server key saved for this company." },
   provider: { column: companies.providerPassword, missing: "No provider password saved for this company." },
 };
 

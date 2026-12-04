@@ -1,6 +1,6 @@
 export const rdpSetup = {
   slug: "rdp-setup",
-  title: "Setting up an RDP",
+  title: "Setting up a server",
   summary: "Prepare sign-up details, open a TryRDP account and order a UK RDP server.",
   icon: "server",
   phases: [
@@ -63,5 +63,5 @@ export const rdpSetup = {
       ],
     },
   ],
-  tip: "Once the server is ready, save the provider email, provider password, RDP key, server IP and username on the company in the tracker.",
+  tip: "Once the server is ready, save the provider email, provider password, server key, server IP and username on the company in the tracker.",
 };

@@ -15,7 +15,7 @@ const SAMPLE = `Milkman
 Acme Trading
 acme@inbox.eu
 providerpass
-rdp-key-1234
+server-key-1234
 
 Bright Path
 bright@inbox.eu
@@ -102,7 +102,7 @@ export function AccountImport({ companies, groups }) {
       >
         <Card
           title="Your list"
-          description="One company per block: provider email, provider password, then RDP key, each on its own line"
+          description="One company per block: provider email, provider password, then server key, each on its own line"
           actions={
             text ? (
               <Button
@@ -153,7 +153,7 @@ export function AccountImport({ companies, groups }) {
                     <th className={cn(headClass, "w-[16rem]")}>Group</th>
                     <th className={cn(headClass, "w-[18rem]")}>Account email</th>
                     <th className={cn(headClass, "w-[16rem]")}>Provider password</th>
-                    <th className={cn(headClass, "w-[16rem]")}>RDP key</th>
+                    <th className={cn(headClass, "w-[16rem]")}>Server key</th>
                     <th className={cn(headClass, "w-[10rem]")}>Action</th>
                   </tr>
                 </thead>
@@ -235,7 +235,7 @@ export function AccountImport({ companies, groups }) {
               <FileText className="size-[2.2rem] text-ink-4" strokeWidth={1.5} />
               <p className="mt-2 text-sm font-medium">Nothing recognised yet</p>
               <p className="mt-0.5 max-w-[40rem] text-xs text-ink-3">
-                Keep one company per block, separated by a blank line, with the email, password and RDP key on their own lines.
+                Keep one company per block, separated by a blank line, with the email, password and server key on their own lines.
               </p>
             </div>
           </Card>
@@ -248,7 +248,7 @@ export function AccountImport({ companies, groups }) {
               <p className="mt-2 text-sm font-medium">Nothing saves until you press Import</p>
               <p className="mt-0.5 max-w-[42rem] text-xs text-ink-3">
                 Group headings carry down to the blocks beneath them, companies you already track are updated instead of
-                duplicated, and passwords and keys are encrypted before they are stored. A block with a single secret line saves it as the RDP key.
+                duplicated, and passwords and keys are encrypted before they are stored. A block with a single secret line saves it as the server key.
               </p>
             </div>
           </Card>

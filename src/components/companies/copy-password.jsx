@@ -8,7 +8,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 const KINDS = {
-  key: { label: "Copy RDP key", copied: "RDP key copied", icon: KeyRound },
+  key: { label: "Copy server key", copied: "Server key copied", icon: KeyRound },
   provider: { label: "Copy provider password", copied: "Provider password copied", icon: LockKeyhole },
 };
 
