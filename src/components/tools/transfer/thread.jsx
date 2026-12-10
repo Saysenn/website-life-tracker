@@ -222,8 +222,64 @@ function MessageMenu({ message, onUnsend }) {
   );
 }
 
-function Bubble({ message, mine, status, terms, dim, focused, picking, pickable, picked, onPick, onUnsend }) {
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_SLOP = 10;
+
+/** Press and hold on a message, with a finger or the mouse. Moving away cancels, so scrolling and dragging still work. */
+function useLongPress(onLongPress) {
+  const press = useRef(null);
+  const touched = useRef(false);
+  const cancel = () => {
+    clearTimeout(press.current?.timer);
+    press.current = null;
+  };
+  useEffect(() => cancel, []);
+  if (!onLongPress) return null;
+  return {
+    onPointerDown: (event) => {
+      touched.current = event.pointerType !== "mouse";
+      if (event.button !== 0 || event.target.closest("[data-menu]")) return;
+      cancel();
+      press.current = {
+        x: event.clientX,
+        y: event.clientY,
+        timer: setTimeout(() => {
+          press.current = null;
+          navigator.vibrate?.(12);
+          onLongPress();
+        }, LONG_PRESS_MS),
+      };
+    },
+    onPointerMove: (event) => {
+      const start = press.current;
+      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > LONG_PRESS_SLOP) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    onPointerLeave: cancel,
+    // Holding a finger down also opens the browser's own link/image menu; ours wins.
+    onContextMenu: (event) => {
+      if (touched.current) event.preventDefault();
+    },
+  };
+}
+
+function Bubble({
+  message,
+  mine,
+  status,
+  terms,
+  dim,
+  focused,
+  picking,
+  pickable,
+  picked,
+  onPick,
+  onLongPress,
+  onUnsend,
+}) {
   const file = message.file;
+  const longPress = useLongPress(onLongPress ? () => onLongPress(message.id) : null);
   const content = file ? (
     <FileCard file={file} mine={mine} terms={terms} picking={pickable} />
   ) : (
@@ -276,9 +332,11 @@ function Bubble({ message, mine, status, terms, dim, focused, picking, pickable,
         </div>
       ) : (
         <div
+          {...longPress}
           className={cn(
             "group flex w-full items-start gap-1 [&>*]:transition-shadow [&>*]:duration-300",
             mine ? "justify-end" : "justify-start",
+            longPress && "[-webkit-touch-callout:none] [@media(hover:none)]:select-none",
             focused &&
               "[&>:not([data-menu])]:ring-2 [&>:not([data-menu])]:ring-warning [&>:not([data-menu])]:ring-offset-2 [&>:not([data-menu])]:ring-offset-ground",
           )}
@@ -568,6 +626,8 @@ export function Thread({
   const [picked, setPicked] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const anchor = useRef(null);
+  // The tap that ends a long press must not also untick the message it just selected.
+  const swallowTap = useRef(false);
 
   const terms = useMemo(() => termsOf(search?.query ?? ""), [search?.query]);
   const active = searchActive(search, terms);
@@ -613,7 +673,16 @@ export function Thread({
   };
 
   const togglePicking = () => setPicked((current) => (current ? null : new Set()));
+  const startPicking = (id) => {
+    swallowTap.current = true;
+    anchor.current = id;
+    setPicked(new Set([id]));
+  };
   const pick = (id, range) => {
+    if (swallowTap.current) {
+      swallowTap.current = false;
+      return;
+    }
     setPicked((current) => {
       const next = new Set(current);
       const order = pickable.map((message) => message.id);
@@ -808,6 +877,9 @@ export function Thread({
 
       <div
         ref={scroller}
+        onPointerDownCapture={() => {
+          swallowTap.current = false;
+        }}
         onScroll={(event) => {
           const node = event.currentTarget;
           pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
@@ -851,6 +923,7 @@ export function Thread({
                     pickable={Boolean(picked) && canPickMessage(live)}
                     picked={Boolean(picked?.has(message.id))}
                     onPick={pick}
+                    onLongPress={!picked && message.file && canPickMessage(live) ? startPicking : null}
                     onUnsend={mine && canSend ? unsend : null}
                   />
                 </Fragment>
