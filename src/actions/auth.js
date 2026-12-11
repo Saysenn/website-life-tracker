@@ -3,7 +3,16 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth, signIn, signOut } from "@/auth";
-import { FILES_HOME, FILES_ROLE, clearFailures, clientIp, isBlocked, recordFailure, verifyLogin } from "@/lib/login";
+import {
+  FILES_HOME,
+  FILES_ROLE,
+  clearFailures,
+  clientIp,
+  isBlocked,
+  recordFailure,
+  verifyLogin,
+  verifyPassword,
+} from "@/lib/login";
 import { clearGuestCookie, setGuestCookie, visitorInfo } from "@/lib/transfer/access";
 import { openSelfChat, purgeExpired } from "@/lib/transfer/store";
 
@@ -58,16 +67,25 @@ export async function logout() {
 }
 
 /**
- * /me: signs you into your own chat on this device only. It never starts an app
+ * /me: the password alone opens your own chat on this device. It never starts an app
  * session, so a borrowed phone can send to the admin and read the replies, nothing else.
+ * Returns { ok } or { error }; the page then sends what was written and attached.
  */
-export async function loginSelf(_state, formData) {
-  const result = await check(formData, ["admin", FILES_ROLE]);
-  if (result.error) return result;
+export async function unlockSelf(formData) {
+  const password = String(formData.get("password") ?? "");
+  const code = String(formData.get("code") ?? "");
+  const requestHeaders = await headers();
+  const ip = clientIp(requestHeaders);
+  if (await isBlocked(ip)) return { error: "Too many attempts. Try again in 15 minutes." };
+  if (!verifyPassword(password, code)) {
+    await recordFailure(ip);
+    return { error: "That password is not right." };
+  }
+  await clearFailures(ip);
   await purgeExpired();
-  const { chat, token } = await openSelfChat(visitorInfo({ headers: await headers() }));
+  const { chat, token } = await openSelfChat(visitorInfo({ headers: requestHeaders }));
   await setGuestCookie(chat, token, { maxDays: SELF_DAYS });
-  redirect(SELF_PAGE);
+  return { ok: true };
 }
 
 export async function logoutSelf() {

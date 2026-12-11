@@ -1,13 +1,14 @@
 "use client";
 
-import { ArrowRight, Eraser, Lock, LogOut, MessageSquare, ShieldCheck, Timer, X } from "lucide-react";
+import { ArrowRight, Eraser, Eye, EyeOff, Lock, LogOut, MessageSquare, Send, ShieldCheck, Timer, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { logoutSelf } from "@/actions/auth";
+import { logoutSelf, unlockSelf } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/field";
+import { Dialog } from "@/components/ui/dialog";
+import { Field, Input, Textarea } from "@/components/ui/field";
 import { Tooltip } from "@/components/ui/tooltip";
-import { HOST_NAME, MAX_FILE_BYTES, MAX_NAME, RETENTION_DAYS } from "@/lib/transfer/constants";
+import { HOST_NAME, MAX_FILE_BYTES, MAX_MESSAGE, MAX_NAME, RETENTION_DAYS } from "@/lib/transfer/constants";
 import { formatBytes } from "@/lib/tools/files";
 import { cn, plural } from "@/lib/utils";
 import { DropZone } from "../drop-zone";
@@ -42,18 +43,49 @@ function Promises({ className, autoDelete = true }) {
   );
 }
 
-function Start({ linkKey, autoDelete, onStarted }) {
-  const [name, setName] = useState("");
+/** Files picked before the chat opens. Anything over the size limit is left out with a note. */
+function usePickedFiles() {
   const [files, setFiles] = useState([]);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-
-  const addFiles = (list) => {
+  const add = (list) => {
     const picked = Array.from(list);
     const tooBig = picked.filter((file) => file.size > MAX_FILE_BYTES);
     if (tooBig.length) toast.error(`${plural(tooBig.length, "file")} over 2 GB left out`);
     setFiles((current) => [...current, ...picked.filter((file) => file.size <= MAX_FILE_BYTES)]);
   };
+  const remove = (index) => setFiles((current) => current.filter((_, position) => position !== index));
+  return { files, add, remove, total: files.reduce((sum, file) => sum + file.size, 0) };
+}
+
+function PickedFiles({ files, onRemove }) {
+  if (!files.length) return null;
+  return (
+    <ul className="mt-2.5 grid max-h-[26rem] gap-1.5 overflow-y-auto">
+      {files.map((file, index) => (
+        <li key={`${file.name}-${index}`} className="flex animate-rise items-center gap-2.5 rounded-xl bg-sunken p-2">
+          <FileGlyph file={file} className="size-8 bg-surface" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{file.name}</p>
+            <p className="text-xs text-ink-3 tabular-nums">{formatBytes(file.size)}</p>
+          </div>
+          <button
+            type="button"
+            aria-label={`Remove ${file.name}`}
+            onClick={() => onRemove(index)}
+            className="flex size-7 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+          >
+            <X className="size-[1.4rem]" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Start({ linkKey, autoDelete, onStarted }) {
+  const [name, setName] = useState("");
+  const { files, add: addFiles, remove: removeFile, total } = usePickedFiles();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
 
   const submit = async (event) => {
     event.preventDefault();
@@ -68,8 +100,6 @@ function Start({ linkKey, autoDelete, onStarted }) {
       setPending(false);
     }
   };
-
-  const total = files.reduce((sum, file) => sum + file.size, 0);
 
   return (
     <main className="flex min-h-dvh items-center justify-center px-4 py-10">
@@ -109,27 +139,7 @@ function Start({ linkKey, autoDelete, onStarted }) {
             className={files.length ? "mt-4" : "mt-4 py-8 sm:py-10"}
           />
 
-          {files.length > 0 && (
-            <ul className="mt-2.5 grid max-h-[26rem] gap-1.5 overflow-y-auto">
-              {files.map((file, index) => (
-                <li key={`${file.name}-${index}`} className="flex animate-rise items-center gap-2.5 rounded-xl bg-sunken p-2">
-                  <FileGlyph file={file} className="size-8 bg-surface" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{file.name}</p>
-                    <p className="text-xs text-ink-3 tabular-nums">{formatBytes(file.size)}</p>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${file.name}`}
-                    onClick={() => setFiles((current) => current.filter((_, position) => position !== index))}
-                    className="flex size-7 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-hover hover:text-ink"
-                  >
-                    <X className="size-[1.4rem]" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <PickedFiles files={files} onRemove={removeFile} />
 
           {error && <p className="mt-3 text-xs text-danger">{error}</p>}
 
@@ -141,6 +151,206 @@ function Start({ linkKey, autoDelete, onStarted }) {
 
         <Promises className="mt-5" autoDelete={autoDelete} />
       </div>
+    </main>
+  );
+}
+
+/** The password is only asked for here, at the moment of sending. */
+function PasswordDialog({ open, onOpenChange, twoFactor, sendLabel, onUnlocked }) {
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [visible, setVisible] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!password || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.set("password", password);
+      form.set("code", code);
+      const result = await unlockSelf(form);
+      if (result?.error) {
+        setError(result.error);
+        setPassword("");
+        return;
+      }
+      await onUnlocked();
+    } catch (failure) {
+      setError(failure.message || "Could not send. Try again.");
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => !pending && onOpenChange(next)}
+      title="Enter your password"
+      description="The Life Tracker password, to confirm it is you. This device stays signed in to the chat for 30 days."
+      className="max-w-[38rem]"
+    >
+      <form onSubmit={submit} className="grid gap-4">
+        <Field label="Password" htmlFor="self-password">
+          <div className="relative">
+            <Input
+              id="self-password"
+              type={visible ? "text" : "password"}
+              autoComplete="current-password"
+              autoFocus
+              value={password}
+              aria-invalid={Boolean(error) || undefined}
+              onChange={(event) => setPassword(event.target.value)}
+              className="h-10 pr-10"
+            />
+            <button
+              type="button"
+              onClick={() => setVisible((value) => !value)}
+              aria-label={visible ? "Hide password" : "Show password"}
+              className="absolute top-1/2 right-1.5 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-hover hover:text-ink"
+            >
+              {visible ? <EyeOff className="size-[1.4rem]" /> : <Eye className="size-[1.4rem]" />}
+            </button>
+          </div>
+        </Field>
+        {twoFactor && (
+          <Field label="Authenticator code" htmlFor="self-code">
+            <Input
+              id="self-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={7}
+              placeholder="6 digit code"
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              className="h-10"
+            />
+          </Field>
+        )}
+        {error && (
+          <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger animate-pop">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="soft" onClick={() => onOpenChange(false)} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="submit" pending={pending} disabled={!password}>
+            {!pending && <Send />}
+            {sendLabel}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** /me before signing in: attach and write first, the password comes when you send. */
+function Compose({ autoDelete, twoFactor, onStarted }) {
+  const [text, setText] = useState("");
+  const { files, add: addFiles, remove: removeFile, total } = usePickedFiles();
+  // What the password dialog is confirming: "send", "open" (just read the chat), or null while closed.
+  const [asking, setAsking] = useState(null);
+
+  const body = text.trim();
+  const ready = Boolean(body) || files.length > 0;
+  const label = files.length
+    ? `Send ${body ? "message and " : ""}${plural(files.length, "file")} · ${formatBytes(total)}`
+    : "Send message";
+
+  const afterUnlock = async () => {
+    if (asking === "send" && body) await call("/api/transfer/guest/messages", { body: { body } });
+    onStarted(asking === "send" ? files : []);
+  };
+
+  return (
+    <main className="flex min-h-dvh items-center justify-center px-4 py-10">
+      <div className="w-full max-w-[52rem] animate-rise">
+        <div className="text-center">
+          <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-ink text-ground shadow-card">
+            <Send className="size-[1.9rem]" strokeWidth={2} />
+          </span>
+          <h1 className="mt-4 text-2xl font-semibold tracking-tight">Send to {HOST_NAME.toLowerCase()}</h1>
+          <p className="mx-auto mt-1 max-w-[38rem] text-sm text-ink-3">
+            Attach files, write a note, or both. You are only asked for your password when you send.
+          </p>
+        </div>
+
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (ready) setAsking("send");
+          }}
+          className="mt-7 rounded-2xl bg-surface p-4 shadow-card sm:p-5"
+        >
+          <label htmlFor="self-message" className="text-xs font-medium text-ink-2">
+            Message
+          </label>
+          <Textarea
+            id="self-message"
+            value={text}
+            maxLength={MAX_MESSAGE}
+            autoFocus
+            placeholder="Write something, or paste a link or files"
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && ready) {
+                event.preventDefault();
+                setAsking("send");
+              }
+            }}
+            onPaste={(event) => {
+              if (event.clipboardData.files.length) {
+                event.preventDefault();
+                addFiles(event.clipboardData.files);
+              }
+            }}
+            className="mt-1.5 max-h-[40dvh]"
+          />
+
+          <DropZone
+            onFiles={addFiles}
+            title="Choose files"
+            hint="or drop them here"
+            note="Any file type, up to 2 GB each."
+            compact={files.length > 0}
+            className={files.length ? "mt-3" : "mt-3 py-7 sm:py-9"}
+          />
+
+          <PickedFiles files={files} onRemove={removeFile} />
+
+          <Button type="submit" disabled={!ready} className="mt-4 h-10 w-full rounded-xl text-base">
+            <span className="truncate">{ready ? label : "Send"}</span>
+            <ArrowRight />
+          </Button>
+        </form>
+
+        <p className="mt-3 text-center text-xs text-ink-3">
+          Nothing to send?{" "}
+          <button
+            type="button"
+            onClick={() => setAsking("open")}
+            className="font-medium text-ink-2 underline decoration-ink-4 underline-offset-2 hover:text-ink"
+          >
+            Open the chat to read replies
+          </button>
+        </p>
+
+        <Promises className="mt-5" autoDelete={autoDelete} />
+      </div>
+
+      <PasswordDialog
+        open={Boolean(asking)}
+        onOpenChange={(open) => !open && setAsking(null)}
+        twoFactor={twoFactor}
+        sendLabel={asking === "open" ? "Open chat" : "Send"}
+        onUnlocked={afterUnlock}
+      />
     </main>
   );
 }
@@ -213,21 +423,30 @@ function useUnreadTitle(title) {
 }
 
 /** `self` is your own signed in chat (/me) rather than a visitor on the public link. */
-export function GuestTransfer({ linkKey, autoDelete = true, started: startedBefore, self = false }) {
+export function GuestTransfer({ linkKey, autoDelete = true, started: startedBefore, self = false, twoFactor = false }) {
   const [started, setStarted] = useState(startedBefore);
   const [initialFiles, setInitialFiles] = useState(null);
   const setUnread = useUnreadTitle(self ? "Send to admin" : "Send files");
 
+  // Signing out re-renders the page without a chat: go back to the first screen.
+  const [wasStarted, setWasStarted] = useState(startedBefore);
+  if (wasStarted !== startedBefore) {
+    setWasStarted(startedBefore);
+    if (!startedBefore) {
+      setStarted(false);
+      setInitialFiles(null);
+    }
+  }
+
   if (!started) {
-    return (
-      <Start
-        linkKey={linkKey}
-        autoDelete={autoDelete}
-        onStarted={(files) => {
-          setInitialFiles(files);
-          setStarted(true);
-        }}
-      />
+    const onStarted = (files) => {
+      setInitialFiles(files);
+      setStarted(true);
+    };
+    return self ? (
+      <Compose autoDelete={autoDelete} twoFactor={twoFactor} onStarted={onStarted} />
+    ) : (
+      <Start linkKey={linkKey} autoDelete={autoDelete} onStarted={onStarted} />
     );
   }
 
@@ -258,7 +477,7 @@ export function GuestTransfer({ linkKey, autoDelete = true, started: startedBefo
                   {self ? "The chat was deleted or your sign in on this device ran out." : message}
                 </p>
                 <Button variant="soft" size="sm" className="mt-4" onClick={() => window.location.reload()}>
-                  {self ? "Sign in again" : "Start a new chat"}
+                  {self ? "Send again" : "Start a new chat"}
                 </Button>
               </div>
             )}

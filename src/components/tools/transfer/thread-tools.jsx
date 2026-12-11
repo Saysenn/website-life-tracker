@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, ChevronUp, CheckSquare, Download, List, Search, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, CheckSquare, Download, ImageDown, List, Search, Trash2, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -283,56 +283,93 @@ export function SearchBar({
   );
 }
 
-/** Takes the composer's place while picking messages. */
+/**
+ * Takes the composer's place while picking messages.
+ * It sizes itself to the chat column, not the screen: one row when there is room,
+ * otherwise the actions drop to a second row and share its width.
+ */
 export function SelectBar({
   picked: count,
   files,
+  media,
   deletable,
   bytes,
   total,
   allPicked,
   matchedOnly,
+  saving,
   onAll,
   onNone,
   onDownload,
+  onSave,
   onDelete,
   onClose,
 }) {
+  const allLabel = allPicked ? "Clear" : matchedOnly ? "Select matches" : "Select all";
+  // On the second row each button grows from its own label, so the long one is never the one cut short.
+  const action = "min-w-0 flex-auto px-2.5 @min-[620px]:flex-none @min-[620px]:px-3.5 max-sm:h-[5rem]";
+  const amount = (value) => value > 1 && <span className="hidden tabular-nums @min-[400px]:inline">{value}</span>;
   return (
-    <div className="flex items-center gap-2 rounded-2xl bg-surface p-1.5 shadow-card animate-fade">
-      <Tooltip label="Stop selecting (Esc)">
-        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Stop selecting">
-          <X />
-        </Button>
-      </Tooltip>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{count ? `${count} selected` : "Tap messages to select them"}</p>
-        <p className="truncate text-2xs text-ink-3 tabular-nums">
-          {count
-            ? files
-              ? `${plural(files, "file")} · ${formatBytes(bytes)}`
-              : "No files to download"
-            : `Shift-click to pick a range · ${plural(total, matchedOnly ? "match" : "message", matchedOnly ? "matches" : undefined)}`}
-        </p>
-      </div>
-      <Tooltip label={allPicked ? "Clear selection" : matchedOnly ? "Select matches" : "Select all"}>
-        <Button variant="soft" size="md" onClick={allPicked ? onNone : onAll} disabled={!total}>
-          <CheckSquare />
-          <span className="hidden sm:inline">{allPicked ? "Clear" : matchedOnly ? "Select matches" : "Select all"}</span>
-        </Button>
-      </Tooltip>
-      {onDelete && (
-        <Tooltip label={deletable ? `Delete ${plural(deletable, "message")}` : "Nothing selected you can delete"}>
-          <Button variant="danger" size="md" onClick={onDelete} disabled={!deletable} aria-label="Delete selected">
-            <Trash2 />
-            <span className="hidden sm:inline">Delete{deletable > 1 ? ` ${deletable}` : ""}</span>
+    <div className="@container animate-fade">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl bg-surface p-1.5 shadow-card @min-[620px]:flex-nowrap @min-[620px]:gap-2">
+        <div className="flex min-w-0 flex-1 basis-full items-center gap-1.5 @min-[620px]:basis-0 @min-[620px]:gap-2">
+          <Tooltip label="Stop selecting (Esc)">
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label="Stop selecting" className="max-sm:size-[5rem]">
+              <X />
+            </Button>
+          </Tooltip>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{count ? `${count} selected` : "Tap messages to select them"}</p>
+            <p className="truncate text-2xs text-ink-3 tabular-nums">
+              {count
+                ? files
+                  ? `${plural(files, "file")} · ${formatBytes(bytes)}`
+                  : "No files to download"
+                : `${plural(total, matchedOnly ? "match" : "message", matchedOnly ? "matches" : undefined)} to pick from`}
+            </p>
+          </div>
+          <Button
+            variant="soft"
+            onClick={allPicked ? onNone : onAll}
+            disabled={!total}
+            className="px-2.5 max-sm:h-[5rem] @min-[620px]:px-3.5"
+          >
+            <CheckSquare />
+            {allLabel}
           </Button>
-        </Tooltip>
-      )}
-      <Button onClick={onDownload} disabled={!files} aria-label="Download selected">
-        <Download />
-        <span className="hidden sm:inline">Download{files > 1 ? ` ${files}` : ""}</span>
-      </Button>
+        </div>
+        <div className="flex min-w-0 flex-1 basis-full items-center gap-1.5 @min-[620px]:flex-none @min-[620px]:basis-auto @min-[620px]:gap-2">
+          {onDelete && (
+            <Tooltip label={deletable ? `Delete ${plural(deletable, "message")}` : "Nothing selected you can delete"}>
+              <Button variant="danger" onClick={onDelete} disabled={!deletable} aria-label="Delete selected" className={action}>
+                <Trash2 />
+                <span className="truncate">Delete</span>
+                {amount(deletable)}
+              </Button>
+            </Tooltip>
+          )}
+          {onSave && (
+            <Tooltip label={media ? "Photos and videos go to your gallery, not zipped" : "No photos or videos selected"}>
+              <Button
+                variant="soft"
+                onClick={onSave}
+                disabled={!media}
+                pending={saving}
+                aria-label="Save selected photos and videos to gallery"
+                className={action}
+              >
+                {!saving && <ImageDown />}
+                <span className="truncate">{saving ? "Getting ready" : "Save to gallery"}</span>
+              </Button>
+            </Tooltip>
+          )}
+          <Button onClick={onDownload} disabled={!files} aria-label="Download selected" className={action}>
+            <Download />
+            <span className="truncate">Download</span>
+            {amount(files)}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }

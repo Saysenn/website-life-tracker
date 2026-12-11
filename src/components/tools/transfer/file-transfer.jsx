@@ -238,7 +238,8 @@ function LinkCard({ linkKey, onRotate, stats, autoDelete, onAutoDelete }) {
           >
             {origin ? `${origin.replace(/^https?:\/\//, "")}/me` : "/me"}
           </a>{" "}
-          and sign in. It lands in the Me chat.
+          , attach or write, then confirm with your password as you send. It
+          lands in the Me chat.
         </span>
         <button
           type="button"

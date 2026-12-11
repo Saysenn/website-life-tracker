@@ -48,6 +48,23 @@ export function verifyLogin(username, password, code) {
   return null;
 }
 
+/**
+ * /me asks for the password alone, so the username is not checked here.
+ * Returns the role the password belongs to, or null. Two-factor still applies.
+ */
+export function verifyPassword(password, code) {
+  if (typeof password !== "string" || !password) return null;
+  for (const account of ACCOUNTS) {
+    const expected = process.env[account.password];
+    if (!process.env[account.user] || !expected) continue;
+    if (!timingSafeEqual(digest(password), digest(expected))) continue;
+    const secret = totpSecret(account);
+    if (secret && !verifyTotp(secret, code)) continue;
+    return account.role;
+  }
+  return null;
+}
+
 /** On Vercel x-forwarded-for is set by the platform, so the first entry is the real client. */
 export function clientIp(headers) {
   return headers.get("x-forwarded-for")?.split(",")[0].trim() || headers.get("x-real-ip") || "local";

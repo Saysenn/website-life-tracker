@@ -34,8 +34,10 @@ import { INLINE_TYPES, MAX_MESSAGE, PREVIEW_MAX_BYTES } from "@/lib/transfer/con
 import { extensionOf, formatBytes } from "@/lib/tools/files";
 import { cn, plural } from "@/lib/utils";
 import { ProgressBar } from "../drop-zone";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { call } from "./api";
 import { clock, dayLabel, duration } from "./format";
+import { SHARE_LIMIT, downloadEach, galleryMode, isMedia, loadMedia, shareMedia } from "./save-media";
 import { EMPTY_SEARCH, Highlight, SearchBar, SelectBar, Tick, matches, searchActive, termsOf } from "./thread-tools";
 import { useChat } from "./use-chat";
 import { useUploads } from "./use-uploads";
@@ -625,6 +627,9 @@ export function Thread({
   // Picking messages to download or delete together: a Set of message ids, null while off.
   const [picked, setPicked] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Phones and tablets get "Save to gallery" next to Download.
+  const touch = useMediaQuery("(pointer: coarse)");
+  const [saving, setSaving] = useState(false);
   const anchor = useRef(null);
   // The tap that ends a long press must not also untick the message it just selected.
   const swallowTap = useRef(false);
@@ -727,6 +732,63 @@ export function Thread({
     setPicked(null);
   };
 
+  // Photos and videos straight into the phone's gallery: one by one, never zipped.
+  const pickedMedia = pickedFiles.filter(isMedia);
+  const savePicked = async () => {
+    const media = pickedMedia;
+    if (!media.length || saving) return;
+    const what = media.every((file) => file.type.startsWith("image/"))
+      ? plural(media.length, "photo")
+      : media.every((file) => file.type.startsWith("video/"))
+        ? plural(media.length, "video")
+        : `${media.length} photos and videos`;
+
+    if (galleryMode() === "download") {
+      setPicked(null);
+      toast.success(`Saving ${what}`, {
+        description:
+          media.length > 1
+            ? "They show up in your gallery under Downloads. Tap Allow if your browser asks about several downloads."
+            : "It shows up in your gallery under Downloads.",
+      });
+      await downloadEach(media, (file) => fileUrl(file.id));
+      return;
+    }
+
+    const bytes = media.reduce((sum, file) => sum + file.size, 0);
+    if (bytes > SHARE_LIMIT) {
+      toast.error(`That is over ${formatBytes(SHARE_LIMIT)}`, {
+        description: "Pick fewer photos or videos at a time to save them to your gallery.",
+      });
+      return;
+    }
+    setSaving(true);
+    try {
+      const loaded = await loadMedia(media, (file) => fileUrl(file.id, INLINE_TYPES.includes(file.type)));
+      const finish = (result) => {
+        if (result !== "shared") return;
+        toast.success(`Shared ${what}`, { description: 'If you chose "Save Image", they are in Photos now.' });
+        setPicked(null);
+      };
+      const result = await shareMedia(loaded);
+      if (result === "blocked") {
+        // Loading used up the tap; the browser wants a new one before it opens the share sheet.
+        toast(`${what} ready`, {
+          description: 'Tap Save, then choose "Save Image" or "Save Video".',
+          duration: Infinity,
+          action: {
+            label: "Save",
+            onClick: () => shareMedia(loaded).then(finish, (error) => toast.error(error.message)),
+          },
+        });
+      } else finish(result);
+    } catch (error) {
+      toast.error(error.message || "Could not save to your gallery");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Ctrl/Cmd+F searches the chat, Esc backs out of picking.
   const keys = useRef({});
   useEffect(() => {
@@ -751,10 +813,15 @@ export function Thread({
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  // Deferred a tick: a mount that is torn down straight away (React's dev double mount) must not start,
+  // then cancel, the uploads.
   useEffect(() => {
     if (seeded.current || !initialFiles?.length) return;
-    seeded.current = true;
-    add(initialFiles, filesUrl);
+    const timer = setTimeout(() => {
+      seeded.current = true;
+      add(initialFiles, filesUrl);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [add, initialFiles, filesUrl]);
 
   const contentKey = `${chat.messages.length}-${uploads.items.length}-${chat.incoming.length}-${chat.peer?.typing}`;
@@ -945,6 +1012,8 @@ export function Thread({
           <SelectBar
             picked={pickedMessages.length}
             files={pickedFiles.length}
+            media={pickedMedia.length}
+            saving={saving}
             deletable={pickedDeletable.length}
             bytes={pickedBytes}
             total={pickable.length}
@@ -957,6 +1026,7 @@ export function Thread({
               )
             }
             onDownload={downloadPicked}
+            onSave={touch ? savePicked : null}
             onDelete={() => setConfirmDelete(true)}
             onClose={() => setPicked(null)}
           />
