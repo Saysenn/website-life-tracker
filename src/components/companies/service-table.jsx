@@ -1,7 +1,7 @@
 "use client";
 
 import { useDraggable } from "@dnd-kit/core";
-import { Archive, CalendarCheck, Globe, GripVertical, HardDrive, Monitor } from "lucide-react";
+import { Archive, CalendarCheck, GripVertical, Monitor } from "lucide-react";
 import { CopyPassword } from "@/components/companies/copy-password";
 import { DaysLeft, StatusBadge } from "@/components/ui/status";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -10,7 +10,7 @@ import { formatMoney, formatUsdt, priceOf, usdtOf } from "@/lib/money";
 import { STATUSES } from "@/lib/services";
 import { cn } from "@/lib/utils";
 
-export const SERVICE_ICONS = { domain: Globe, hosting: HardDrive, rdp: Monitor };
+export const SERVICE_ICONS = { rdp: Monitor };
 
 const STATUS_ORDER = ["ended", "renewal", "active", "upcoming", "unset"];
 

@@ -363,11 +363,18 @@ export function SelectBar({
               </Button>
             </Tooltip>
           )}
-          <Button onClick={onDownload} disabled={!files} aria-label="Download selected" className={action}>
-            <Download />
-            <span className="truncate">Download</span>
-            {amount(files)}
-          </Button>
+          <Tooltip label={files ? `Download ${plural(files, "file")}` : "No files selected"}>
+            <Button
+              onClick={onDownload}
+              disabled={!files}
+              aria-label="Download selected"
+              className="flex-none px-3 max-sm:h-[5rem] max-sm:px-4 @min-[620px]:px-3.5"
+            >
+              <Download />
+              <span className="hidden @min-[620px]:inline">Download</span>
+              {amount(files)}
+            </Button>
+          </Tooltip>
         </div>
       </div>
     </div>

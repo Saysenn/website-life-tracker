@@ -136,7 +136,9 @@ export function GroupSection({
         ) : (
           <div className="px-1.5 pb-3 sm:px-2.5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1 pb-2.5">
-              <Segmented label={`${name} services`} value={active.service.key} onChange={onTab} options={tabs} />
+              {tabs.length > 1 && (
+                <Segmented label={`${name} services`} value={active.service.key} onChange={onTab} options={tabs} />
+              )}
               {active.cost.usdt > 0 && (
                 <span className="text-xs whitespace-nowrap text-ink-2">
                   {formatTotals(active.cost.totals, pricing.currency)}

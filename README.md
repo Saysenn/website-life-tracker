@@ -1,25 +1,24 @@
 # Life Tracker
 
-Tracks domain, hosting and RDP renewals for every company, grouped the way you work, with a daily email when something is close to its end date.
+Tracks server (RDP) renewals for every company, grouped the way you work, with a daily email when something is close to its end date.
 
 Built with Next.js (App Router, plain JavaScript), Auth.js, Drizzle ORM on SQLite (Turso in production), Tailwind CSS and Nodemailer over Gmail SMTP.
 
 ## Features
 
 * Dashboard with status counts, upcoming renewals, a 12 month renewal chart and breakdowns
-* Companies page where every group is its own section with tabs for Domain, Hosting and RDP, opening on RDP
+* Companies page where every group is its own section listing its servers
 * Renaming a company keeps every previous name with the date it changed, shown in the side panel
 * Automatic status per service: Active, Renewed, Renewal, Suspended, Rebuy, Ended, Not started, Not set
 * Renewal starts when the first reminder is due, so it follows the reminder days you set
 * After an RDP renewal date passes it shows as Suspended for the grace period, 6 days by default, then Rebuy
 * Actions on every row: mark it renewed today, or close it so it stops renewing and moves to the Archive page
-* End dates fill in from the start date: RDP renews 1 month later, domain and hosting end 1 year later
+* End dates fill in from the start date: a server renews 1 month later
 * One click renew moves the start date forward and sets the next end date the same way
 * Drag a company onto another group to move it, with undo
 * Side panel with full details, edit, delete, quick renew and move to group
 * Each group has a default payment type and method that fills in when you pick the group
 * RDP renewal prices with a provider and currency, set in Settings and overridable per company
-* Domains and hosting are tracked for their dates only, with no prices attached
 * USDT rates per currency, pulled from a public exchange rate service on demand and once a day with the cron
 * Every group tab shows what that service costs, for example "£143.24 · 193.09 USDT per month"
 * Dashboard splits what is already paid this month from what is still to pay, with a bar, donut and line chart

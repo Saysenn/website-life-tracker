@@ -1,37 +1,8 @@
 import { DEFAULT_GRACE_DAYS } from "./constants";
 import { daysUntil, shiftMonths } from "./dates";
 
+// Server tracking only. The old domain and hosting columns stay in the database, unused.
 export const SERVICES = [
-  {
-    key: "domain",
-    label: "Domain",
-    start: "domainStart",
-    end: "domainEnd",
-    closed: "domainClosedAt",
-    price: "domainPrice",
-    currency: "domainCurrency",
-    endLabel: "End date",
-    months: 12,
-    term: "1 year",
-    cycle: "per year",
-    suspends: false,
-    billable: false,
-  },
-  {
-    key: "hosting",
-    label: "Hosting",
-    start: "hostingStart",
-    end: "hostingEnd",
-    closed: "hostingClosedAt",
-    price: "hostingPrice",
-    currency: "hostingCurrency",
-    endLabel: "End date",
-    months: 12,
-    term: "1 year",
-    cycle: "per year",
-    suspends: false,
-    billable: false,
-  },
   {
     key: "rdp",
     label: "Server",

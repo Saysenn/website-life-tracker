@@ -164,7 +164,7 @@ export function reminderEmail(digest, round = "noon") {
 
 export function testEmail() {
   const subject = "Test email";
-  const message = "Email is working. Renewal reminders for your domains, hosting and servers will arrive at this address.";
+  const message = "Email is working. Renewal reminders for your servers will arrive at this address.";
   return {
     subject,
     text: message,

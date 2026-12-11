@@ -50,7 +50,7 @@ export const EXPORT_SECTIONS = [
   ...SERVICES.map((service, index) => ({
     key: service.key,
     label: service.label,
-    color: ["sky", "sage", "lilac"][index],
+    color: ["lilac", "sky", "sage"][index],
     columns: serviceColumns(service),
   })),
   {
