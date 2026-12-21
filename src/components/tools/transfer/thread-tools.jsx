@@ -307,7 +307,7 @@ export function SelectBar({
 }) {
   const allLabel = allPicked ? "Clear" : matchedOnly ? "Select matches" : "Select all";
   // On the second row each button grows from its own label, so the long one is never the one cut short.
-  const action = "min-w-0 flex-auto px-2.5 @min-[620px]:flex-none @min-[620px]:px-3.5 max-sm:h-[5rem]";
+  const action = "min-w-0 flex-auto shrink px-2.5 @min-[620px]:flex-none @min-[620px]:px-3.5 max-sm:h-[5rem]";
   const amount = (value) => value > 1 && <span className="hidden tabular-nums @min-[400px]:inline">{value}</span>;
   return (
     <div className="@container animate-fade">

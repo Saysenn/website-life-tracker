@@ -79,7 +79,7 @@ function FileCard({ file, mine, terms, picking }) {
     return (
       <div
         className={cn(
-          "flex items-center gap-2.5 rounded-2xl px-3 py-2.5 text-sm",
+          "flex min-w-0 items-center gap-2.5 rounded-2xl px-3 py-2.5 text-sm",
           mine ? "bg-ink/80 text-ground/70" : "bg-sunken text-ink-3",
         )}
       >
@@ -93,7 +93,7 @@ function FileCard({ file, mine, terms, picking }) {
   return (
     <div
       className={cn(
-        "w-[30rem] max-w-full overflow-hidden rounded-2xl",
+        "w-[30rem] max-w-full min-w-0 overflow-hidden rounded-2xl",
         mine ? "bg-ink text-ground" : "bg-surface shadow-card",
         picking && "pointer-events-none",
       )}
@@ -152,7 +152,7 @@ function TextBubble({ body, mine, terms, className }) {
   return (
     <div
       className={cn(
-        "max-w-[min(52rem,85%)] rounded-2xl px-3.5 py-2 text-base break-words whitespace-pre-wrap",
+        "max-w-[min(52rem,85%)] min-w-0 rounded-2xl px-3.5 py-2 text-base wrap-anywhere whitespace-pre-wrap",
         mine ? "rounded-br-md bg-ink text-ground" : "rounded-bl-md bg-surface text-ink shadow-card",
         className,
       )}
@@ -537,7 +537,7 @@ function Composer({ disabled, disabledNote, onSend, onFiles, onTyping }) {
             onFiles(event.clipboardData.files);
           }
         }}
-        className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-base leading-snug outline-none placeholder:text-ink-4"
+        className="max-h-40 min-h-9 w-0 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-base leading-snug outline-none placeholder:text-ink-4"
       />
       <Tooltip label="Send">
         <button
@@ -951,7 +951,7 @@ export function Thread({
           const node = event.currentTarget;
           pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
         }}
-        className="min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4 sm:px-5"
       >
         {!chat.loaded ? (
           <div className="flex h-full items-center justify-center">
@@ -1007,7 +1007,7 @@ export function Thread({
         )}
       </div>
 
-      <div className="shrink-0 px-3 pt-1 pb-3 sm:px-5 sm:pb-4">
+      <div className="min-w-0 shrink-0 px-3 pt-1 pb-3 sm:px-5 sm:pb-4">
         {picked ? (
           <SelectBar
             picked={pickedMessages.length}

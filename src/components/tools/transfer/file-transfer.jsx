@@ -417,7 +417,7 @@ function ChatHeader({
         : "Offline";
 
   return (
-    <div className="flex shrink-0 items-start gap-2.5 border-b border-grid px-3 py-3 sm:px-5">
+    <div className="flex min-w-0 shrink-0 flex-wrap items-start gap-x-2.5 gap-y-2 border-b border-grid px-3 py-3 sm:flex-nowrap sm:px-5">
       <button
         type="button"
         onClick={onBack}
@@ -460,7 +460,7 @@ function ChatHeader({
           </Detail>
         </div>
       </div>
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 max-sm:w-full">
         {tools}
         <DownloadAll
           href={`/api/transfer/files/zip?chat=${info.id}`}
@@ -913,15 +913,15 @@ export function FileTransfer({
       ) : (
         <div
           className={cn(
-            "grid overflow-hidden bg-surface",
+            "grid grid-cols-1 overflow-hidden bg-surface",
             fullscreen
               ? "fixed inset-0 z-30 h-dvh"
-              : "mt-4 h-[calc(100dvh-14rem)] min-h-[52rem] rounded-2xl shadow-card lg:h-[calc(100dvh-30rem)] lg:grid-cols-[30rem_1fr]",
+              : "mt-4 h-[calc(100dvh-14rem)] min-h-[52rem] rounded-2xl shadow-card lg:h-[calc(100dvh-30rem)] lg:grid-cols-[30rem_minmax(0,1fr)]",
           )}
         >
           <div
             className={cn(
-              "min-h-0 overflow-y-auto border-grid lg:block lg:border-r",
+              "min-h-0 min-w-0 overflow-y-auto border-grid lg:block lg:border-r",
               (selected || fullscreen) && "hidden",
               fullscreen && "lg:hidden",
             )}
@@ -934,7 +934,7 @@ export function FileTransfer({
           </div>
           <div
             className={cn(
-              "min-h-0 bg-ground/40",
+              "min-h-0 min-w-0 bg-ground/40",
               !selected && "hidden lg:block",
             )}
           >
