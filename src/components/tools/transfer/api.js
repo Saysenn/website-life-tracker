@@ -70,8 +70,68 @@ export function limiter(size) {
  * Parts in flight across every file being sent, so one big file gets the whole pipe and five files share it.
  * Plain http (local dev) is HTTP/1.1 with six connections per host: leave room there for the chat's polling.
  */
-const PARALLEL_PARTS = typeof location !== "undefined" && location.protocol === "https:" ? 8 : 4;
-const parts = limiter(PARALLEL_PARTS);
+const SECURE = typeof location !== "undefined" && location.protocol === "https:";
+const START_PARTS = SECURE ? 8 : 4;
+const MAX_PARTS = SECURE ? 12 : 4;
+const MIN_PARTS = SECURE ? 5 : 2;
+/** A part done this quickly spent much of its time waiting on the server: there is room for one more. */
+const QUICK_PART_MS = 3000;
+/** No bytes moving and no answer for this long means the connection is dead, even if the browser has not noticed. */
+const STALL_MS = 60_000;
+
+/**
+ * Shares the slots evenly: a free one goes to the file with the fewest parts in flight, so five files
+ * move together instead of in turns. Widens on a fast connection, narrows when parts fail.
+ */
+const pool = {
+  size: START_PARTS,
+  running: 0,
+  files: new Map(),
+  turn: 0,
+  /** Files being set up on the server: a slot is kept for each, so the first one ready does not take them all. */
+  starting: new Set(),
+  started(ticket) {
+    if (this.starting.delete(ticket)) this.next();
+  },
+  async run(id, task) {
+    const file = this.files.get(id) ?? { running: 0, waiting: [], turn: 0 };
+    this.files.set(id, file);
+    await new Promise((resolve) => {
+      file.waiting.push(resolve);
+      this.next();
+    });
+    try {
+      return await task();
+    } finally {
+      file.running -= 1;
+      this.running -= 1;
+      if (!file.running && !file.waiting.length) this.files.delete(id);
+      this.next();
+    }
+  },
+  next() {
+    while (this.running < this.size) {
+      let pick = null;
+      this.files.forEach((file) => {
+        if (!file.waiting.length) return;
+        // Level on parts: whoever has waited longest since their last one.
+        if (!pick || file.running < pick.running || (file.running === pick.running && file.turn < pick.turn)) pick = file;
+      });
+      if (!pick) return;
+      if (pick.running && this.running + this.starting.size >= this.size) return;
+      pick.running += 1;
+      pick.turn = ++this.turn;
+      this.running += 1;
+      pick.waiting.shift()();
+    }
+  },
+  finished(ms) {
+    if (ms < QUICK_PART_MS) this.size = Math.min(MAX_PARTS, this.size + 1);
+  },
+  struggled() {
+    this.size = Math.max(MIN_PARTS, this.size - 2);
+  },
+};
 /** A part refused for these reasons will be refused again; anything else (a torn body, a 5xx) is worth another go. */
 const PART_FATAL = [401, 403, 404, 409, 413];
 
@@ -94,12 +154,27 @@ function putPart(url, blob, onProgress, signal) {
     if (signal?.aborted) return reject(cancelled());
     const xhr = new XMLHttpRequest();
     const abort = () => xhr.abort();
+    let stalled = false;
+    let stallTimer;
+    const alive = () => {
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        stalled = true;
+        xhr.abort();
+      }, STALL_MS);
+    };
+    xhr.onloadend = () => {
+      clearTimeout(stallTimer);
+      signal?.removeEventListener("abort", abort);
+    };
     xhr.open("PUT", url);
     xhr.setRequestHeader("x-transfer", "1");
     xhr.setRequestHeader("content-type", "application/octet-stream");
-    xhr.upload.onprogress = (event) => onProgress(event.loaded);
+    xhr.upload.onprogress = (event) => {
+      alive();
+      onProgress(event.loaded);
+    };
     xhr.onload = () => {
-      signal?.removeEventListener("abort", abort);
       if (xhr.status < 300) return resolve();
       let message = "Upload failed.";
       try {
@@ -107,12 +182,11 @@ function putPart(url, blob, onProgress, signal) {
       } catch {}
       reject(Object.assign(new Error(message), { status: xhr.status }));
     };
-    xhr.onerror = () => {
-      signal?.removeEventListener("abort", abort);
-      reject(Object.assign(new Error(offline() ? OFFLINE : "Connection lost."), { status: 0 }));
-    };
-    xhr.onabort = () => reject(cancelled());
+    const lost = () => reject(Object.assign(new Error(offline() ? OFFLINE : "Connection lost."), { status: 0 }));
+    xhr.onerror = lost;
+    xhr.onabort = () => (stalled ? lost() : reject(cancelled()));
     signal?.addEventListener("abort", abort, { once: true });
+    alive();
     xhr.send(blob);
   });
 }
@@ -141,10 +215,20 @@ async function resumeFrom(upload, file, signal) {
  * Sends a file in 3 MB parts through the shared pool, retrying each part with backoff.
  * `upload` is an earlier attempt ({ id, chunkSize, chunkCount }): only the parts the server is missing go again.
  * `onCreated` gets a fresh upload's details so the caller can resume it later. Calls onProgress with the
- * total bytes the server has so far. Resolves with the chat message, or null when the upload had already
+ * bytes sent so far; they can all be out a moment before the server has stored them. Resolves with the chat message, or null when the upload had already
  * finished (its message reaches the chat through the next sync).
  */
-export async function uploadFile({ file, createUrl, upload, onCreated, onProgress, signal }) {
+export async function uploadFile(options) {
+  const ticket = {};
+  pool.starting.add(ticket);
+  try {
+    return await send(options, () => pool.started(ticket));
+  } finally {
+    pool.started(ticket);
+  }
+}
+
+async function send({ file, createUrl, upload, onCreated, onProgress, signal }, onStarted) {
   let target = upload ? await resumeFrom(upload, file, signal) : null;
   if (target === "done") return null;
   if (!target) {
@@ -171,6 +255,7 @@ export async function uploadFile({ file, createUrl, upload, onCreated, onProgres
   const sendPart = async (index) => {
     const part = file.slice(index * chunkSize, index * chunkSize + sizeOf(index));
     for (let attempt = 0; ; attempt += 1) {
+      const startedAt = performance.now();
       try {
         await putPart(
           `/api/transfer/files/${id}/${index}`,
@@ -183,11 +268,13 @@ export async function uploadFile({ file, createUrl, upload, onCreated, onProgres
         );
         sent[index] = part.size;
         report();
+        pool.finished(performance.now() - startedAt);
         return;
       } catch (error) {
         sent[index] = 0;
         report();
         if (error.aborted || PART_FATAL.includes(error.status) || attempt >= 6 || offline()) throw error;
+        pool.struggled();
         await wait(Math.min(10_000, 500 * 2 ** attempt), local.signal);
       }
     }
@@ -199,11 +286,14 @@ export async function uploadFile({ file, createUrl, upload, onCreated, onProgres
     const worker = async () => {
       while (next < missing.length) {
         const index = missing[next++];
-        await parts(() => sendPart(index));
+        const slot = pool.run(id, () => sendPart(index));
+        // In the queue now, where the even split takes over.
+        onStarted();
+        await slot;
         received.add(index);
       }
     };
-    await Promise.all(Array.from({ length: Math.min(PARALLEL_PARTS, missing.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(MAX_PARTS, missing.length) }, worker));
   };
 
   try {

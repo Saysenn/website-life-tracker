@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { call } from "./api";
 
 const FAST = 1500;
+/** While the other side is sending a file, so its progress keeps up. */
+const RECEIVING = 1000;
 const SLOW = 6000;
 const TYPING_WINDOW = 3000;
 
@@ -51,6 +53,7 @@ export function useChat(syncUrl, { role, onPeerMessages, onPeerUnsent } = {}) {
     clearTimeout(timer.current);
     // Bumped on unmount: a sync still in flight then must not apply its result or schedule another poll.
     const generation = alive.current;
+    let receiving = false;
     try {
       const after = cursor.current;
       const data = await call(syncUrl, {
@@ -62,6 +65,7 @@ export function useChat(syncUrl, { role, onPeerMessages, onPeerUnsent } = {}) {
         },
       });
       if (generation !== alive.current) return;
+      receiving = data.incoming.length > 0;
       const first = after === 0;
       const vanished = data.ids
         ? messagesRef.current.filter((message) => message.id <= after && !data.ids.includes(message.id))
@@ -86,7 +90,8 @@ export function useChat(syncUrl, { role, onPeerMessages, onPeerUnsent } = {}) {
       if ([401, 404].includes(error.status)) return setEnded(error.message);
     }
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => tick.current?.(), document.visibilityState === "visible" ? FAST : SLOW);
+    const pace = document.visibilityState !== "visible" ? SLOW : receiving ? RECEIVING : FAST;
+    timer.current = setTimeout(() => tick.current?.(), pace);
   }, [syncUrl, role]);
 
   useEffect(() => {

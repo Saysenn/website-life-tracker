@@ -394,7 +394,9 @@ function RetryBar({ items, onRetryAll }) {
 }
 
 function UploadCard({ item, onCancel, onRetry }) {
-  const progress = item.size ? item.loaded / item.size : item.status === "done" ? 1 : 0;
+  // Every byte is out but the server is still storing the last of them: not sent yet, so never 100%.
+  const finishing = item.status === "uploading" && item.loaded >= item.size;
+  const progress = item.status === "done" ? 1 : item.size ? Math.min(0.99, item.loaded / item.size) : 0;
   const tone = item.status === "error" ? "danger" : item.status === "done" ? "success" : "data";
   return (
     <div className="flex animate-rise justify-end">
@@ -408,7 +410,9 @@ function UploadCard({ item, onCancel, onRetry }) {
             <p className="text-xs text-ink-3 tabular-nums">
               {item.status === "queued" && `Waiting · ${formatBytes(item.size)}`}
               {item.status === "cleaning" && "Removing metadata…"}
+              {finishing && `Finishing… · ${formatBytes(item.size)}`}
               {item.status === "uploading" &&
+                !finishing &&
                 `${formatBytes(item.loaded)} of ${formatBytes(item.size)}${item.speed ? ` · ${formatBytes(item.speed)}/s · ${duration(item.eta)} left` : ""}`}
               {item.status === "done" && <span className="text-success">Sent</span>}
               {item.status === "error" && <span className="text-danger">{item.error}</span>}

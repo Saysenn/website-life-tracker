@@ -596,18 +596,34 @@ export async function deleteFile(file) {
   await deleteFileRows([file.id]);
 }
 
+/** Parts fetched ahead of the one being sent, so a download does not wait on the database between parts. */
+const READ_AHEAD = 4;
+
 /** Streams the decrypted file part by part, so large files never sit in memory. */
 export function fileStream(file) {
   let index = 0;
+  const ahead = [];
+  const fetchPart = async (part) => {
+    const row = await db.query.transferChunks.findFirst({
+      where: and(eq(transferChunks.fileId, file.id), eq(transferChunks.index, part)),
+    });
+    if (!row) throw new Error("Missing part");
+    return new Uint8Array(unseal(row.data));
+  };
   return new ReadableStream({
     async pull(controller) {
-      if (index >= file.chunkCount) return controller.close();
-      const row = await db.query.transferChunks.findFirst({
-        where: and(eq(transferChunks.fileId, file.id), eq(transferChunks.index, index)),
-      });
-      if (!row) return controller.error(new Error("Missing part"));
-      controller.enqueue(new Uint8Array(unseal(row.data)));
-      index += 1;
+      while (ahead.length < READ_AHEAD && index < file.chunkCount) {
+        const part = fetchPart(index++);
+        // A failure surfaces when its turn comes; until then it must not count as unhandled.
+        part.catch(() => {});
+        ahead.push(part);
+      }
+      if (!ahead.length) return controller.close();
+      controller.enqueue(await ahead.shift());
+    },
+    cancel() {
+      ahead.length = 0;
+      index = file.chunkCount;
     },
   });
 }

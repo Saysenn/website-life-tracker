@@ -1,4 +1,4 @@
-import { cleanBytes, detectKind } from "./strip-metadata";
+import { cleanBytes, cleanMp4File, detectKind } from "./strip-metadata";
 
 /*
  * Best-effort metadata removal for file transfer. Runs in the browser before an
@@ -26,13 +26,25 @@ export async function scrubBytes(bytes, name) {
   }
 }
 
-/** Browser: returns a cleaned copy of the File, or the same File when there is nothing to do. */
-export async function scrubFile(file) {
-  if (file.size > SCRUB_LIMIT) return file;
+/**
+ * Browser: returns { file, quick }, where `file` is a cleaned copy, or the same File when there is nothing to do.
+ * Videos of any size are cleaned without loading them (`quick`), and always come out byte for byte the same.
+ * Other types are held in memory, so they go through `queue` to limit how many are at once.
+ */
+export async function scrubFile(file, queue = (task) => task()) {
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
-  if (!canScrub(head, file.name, file.size)) return file;
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const cleaned = await scrubBytes(bytes, file.name);
-  if (cleaned === bytes) return file;
-  return new File([cleaned], file.name, { type: file.type, lastModified: Date.now() });
+  if (file.size && detectKind(head, file.name) === "mp4") {
+    try {
+      return { file: await cleanMp4File(file), quick: true };
+    } catch {
+      // An unusual layout: fall back to the whole-file cleaner below.
+    }
+  }
+  if (!canScrub(head, file.name, file.size)) return { file, quick: false };
+  return queue(async () => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const cleaned = await scrubBytes(bytes, file.name);
+    if (cleaned === bytes) return { file, quick: false };
+    return { file: new File([cleaned], file.name, { type: file.type, lastModified: Date.now() }), quick: false };
+  });
 }

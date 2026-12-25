@@ -306,6 +306,41 @@ function cleanMp4(input, { owned = false } = {}) {
   return { bytes, removed: [...removed] };
 }
 
+/** A bigger index than this is not worth holding in memory. */
+const MP4_BOX_LIMIT = 64 * 1024 * 1024;
+const MP4_MAX_BOXES = 5000;
+
+/**
+ * Same result as cleanMp4 for a File of any size, reading only the small boxes that hold metadata: the footage
+ * itself is referenced from the original file, never loaded. Returns the same File when there is nothing to
+ * clean, and throws when the layout needs the whole-file cleaner.
+ */
+export async function cleanMp4File(file) {
+  const parts = [];
+  let kept = 0;
+  let at = 0;
+  for (let count = 0; at + 8 <= file.size; count += 1) {
+    if (count >= MP4_MAX_BOXES) throw new Error("Too many parts in this video");
+    const head = new Uint8Array(await file.slice(at, at + 16).arrayBuffer());
+    const view = new DataView(head.buffer);
+    let size = view.getUint32(0);
+    if (size === 1 && head.length === 16) size = Number(view.getBigUint64(8));
+    else if (size === 0) size = file.size - at;
+    if (size < 8) break;
+    const end = Math.min(at + size, file.size);
+    if (["moov", "udta", "uuid"].includes(latin(head, 4, 4))) {
+      if (end - at > MP4_BOX_LIMIT) throw new Error("This video's index is too large");
+      const box = new Uint8Array(await file.slice(at, end).arrayBuffer());
+      parts.push(file.slice(kept, at), cleanMp4(box, { owned: true }).bytes);
+      kept = end;
+    }
+    at = end;
+  }
+  if (!parts.length) return file;
+  parts.push(file.slice(kept));
+  return new File(parts, file.name, { type: file.type, lastModified: file.lastModified });
+}
+
 /* ---------- MP3 ---------- */
 
 function cleanMp3(bytes) {

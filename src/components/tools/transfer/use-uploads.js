@@ -16,9 +16,11 @@ import {
 } from "./upload-store";
 
 const ACTIVE_FILES = 5;
-/** Cleaning holds a whole file in memory: two at a time keeps phones from running out. */
+/** Cleaning anything but a video holds the whole file in memory: two at a time keeps phones from running out. */
 const cleaning = limiter(2);
 const PROGRESS_MS = 200;
+/** Speed and time left come from this much recent history. */
+const SPEED_WINDOW_MS = 5000;
 
 const newKey = () =>
   globalThis.crypto?.randomUUID?.() ?? `u${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
@@ -61,8 +63,8 @@ export function useUploads({ scope, onSent, onError, onRestored }) {
   const active = useRef(0);
   const callbacks = useRef({ onSent, onError, onRestored });
   const scopeRef = useRef(scope);
-  const progress = useRef(new Map());
-  const flushTimer = useRef(null);
+  const meters = useRef(new Map());
+  const ticker = useRef(null);
 
   useEffect(() => {
     callbacks.current = { onSent, onError, onRestored };
@@ -72,18 +74,37 @@ export function useUploads({ scope, onSent, onError, onRestored }) {
     setItems((current) => current.map((item) => (item.key === key ? { ...item, ...values } : item)));
   }, []);
 
-  // Progress lands many times a second per part; batch it into one render every PROGRESS_MS.
-  const reportProgress = useCallback((key, values) => {
-    progress.current.set(key, values);
-    if (flushTimer.current) return;
-    flushTimer.current = setTimeout(() => {
-      flushTimer.current = null;
-      const updates = progress.current;
-      progress.current = new Map();
+  /*
+   * Progress lands many times a second per part, and not at all when the connection stalls. So it is only
+   * noted here, and one steady tick renders every file: speed is what moved in the last few seconds.
+   */
+  const reportProgress = useCallback((key, loaded) => {
+    const meter = meters.current.get(key);
+    if (meter) meter.loaded = loaded;
+    else meters.current.set(key, { loaded, samples: [{ at: performance.now(), loaded }] });
+    if (ticker.current) return;
+    ticker.current = setInterval(() => {
+      if (!meters.current.size) {
+        clearInterval(ticker.current);
+        ticker.current = null;
+        return;
+      }
+      const now = performance.now();
+      const updates = new Map();
+      meters.current.forEach((each, id) => {
+        const { samples } = each;
+        samples.push({ at: now, loaded: each.loaded });
+        while (samples.length > 2 && now - samples[1].at >= SPEED_WINDOW_MS) samples.shift();
+        const seconds = (now - samples[0].at) / 1000;
+        const speed = seconds >= 0.8 ? Math.max(0, each.loaded - samples[0].loaded) / seconds : 0;
+        updates.set(id, { loaded: each.loaded, speed });
+      });
       setItems((current) =>
-        current.map((item) =>
-          updates.has(item.key) && item.status === "uploading" ? { ...item, ...updates.get(item.key) } : item,
-        ),
+        current.map((item) => {
+          const update = item.status === "uploading" && updates.get(item.key);
+          if (!update) return item;
+          return { ...item, ...update, eta: update.speed ? (item.size - update.loaded) / update.speed : Infinity };
+        }),
       );
     }, PROGRESS_MS);
   }, []);
@@ -97,7 +118,8 @@ export function useUploads({ scope, onSent, onError, onRestored }) {
     size: job.file.size,
     lastModified: job.file.lastModified,
     print: job.print,
-    cleaned: job.cleaned,
+    // A video is saved as picked and cleaned again on resume: instant, and it saves writing it to disk twice.
+    cleaned: job.cleaned && !job.quick,
     upload: job.upload,
     addedAt: job.addedAt,
   });
@@ -119,7 +141,7 @@ export function useUploads({ scope, onSent, onError, onRestored }) {
     job.dropped = true;
     jobs.current.delete(job.key);
     queue.current = queue.current.filter((each) => each !== job);
-    progress.current.delete(job.key);
+    meters.current.delete(job.key);
     unclaim(job.key);
     removeJob(job.key);
     setItems((current) => current.filter((item) => item.key !== job.key));
@@ -138,15 +160,17 @@ export function useUploads({ scope, onSent, onError, onRestored }) {
 
         (async () => {
           if (!job.cleaned) {
-            const cleaned = await cleaning(() => (signal.aborted ? job.file : scrubFile(job.file)));
+            const cleaned = await scrubFile(job.file, (task) =>
+              cleaning(() => (signal.aborted ? { file: job.file, quick: false } : task())),
+            );
             if (signal.aborted) throw Object.assign(new Error("Cancelled"), { aborted: true });
-            job.file = cleaned;
+            job.quick = cleaned.quick;
+            if (cleaned.quick && job.savedFile) job.savedFile = cleaned.file;
+            job.file = cleaned.file;
             job.cleaned = true;
             persist(job);
           }
           const file = job.file;
-          let base = null;
-          let startedAt = 0;
           patch(job.key, { status: "uploading", size: file.size, loaded: 0, speed: 0, eta: Infinity });
           return uploadFile({
             file,
@@ -157,15 +181,7 @@ export function useUploads({ scope, onSent, onError, onRestored }) {
               job.upload = upload;
               persist(job);
             },
-            onProgress: (loaded) => {
-              if (base === null) {
-                base = loaded;
-                startedAt = performance.now();
-              }
-              const seconds = (performance.now() - startedAt) / 1000;
-              const speed = seconds > 0.5 ? (loaded - base) / seconds : 0;
-              reportProgress(job.key, { loaded, speed, eta: speed ? (file.size - loaded) / speed : Infinity });
-            },
+            onProgress: (loaded) => reportProgress(job.key, loaded),
           });
         })()
           .then((message) => {
@@ -199,6 +215,7 @@ export function useUploads({ scope, onSent, onError, onRestored }) {
           })
           .finally(() => {
             job.controller = null;
+            meters.current.delete(job.key);
             active.current -= 1;
             run();
           });
@@ -372,7 +389,8 @@ export function useUploads({ scope, onSent, onError, onRestored }) {
   useEffect(() => {
     const all = jobs.current;
     return () => {
-      clearTimeout(flushTimer.current);
+      clearInterval(ticker.current);
+      ticker.current = null;
       all.forEach((job) => {
         job.stopped = true;
         clearTimeout(job.timer);
