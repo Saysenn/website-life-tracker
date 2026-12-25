@@ -19,7 +19,8 @@ import { autoDeleteOn, expiryOf, rememberAutoDelete } from "./settings";
 
 const STARTS_PER_HOUR = 5;
 const MESSAGES_PER_MINUTE = 30;
-const OPEN_UPLOADS = 10;
+// Five files send at once, and failed ones keep their parts on the server so a retry resumes them.
+const OPEN_UPLOADS = 30;
 
 const live = isNull(transferChats.deletedAt);
 const peerOf = (role) => (role === "admin" ? "guest" : "admin");
@@ -498,6 +499,15 @@ export async function getFile(id) {
 
 function expectedLength(file, index) {
   return index === file.chunkCount - 1 ? file.size - index * file.chunkSize : file.chunkSize;
+}
+
+/** The parts of an unfinished upload the server already holds, so a retry sends only the rest. */
+export async function receivedParts(fileId) {
+  const rows = await db
+    .select({ index: transferChunks.index })
+    .from(transferChunks)
+    .where(eq(transferChunks.fileId, fileId));
+  return rows.map((row) => row.index);
 }
 
 export async function putChunk(file, index, data) {

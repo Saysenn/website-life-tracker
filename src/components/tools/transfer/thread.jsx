@@ -361,6 +361,38 @@ function Bubble({
   );
 }
 
+const listNames = (names) => (names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : names.join(", "));
+
+/** Says which picked files were left out as already sent, and which went out under a new name. */
+function reportAdded({ skipped, renamed }) {
+  if (skipped.length)
+    toast(`Skipped ${plural(skipped.length, "file")} already in this chat`, { description: listNames(skipped) });
+  if (renamed.length)
+    toast(`Renamed ${plural(renamed.length, "file")} to keep names unique`, {
+      description: listNames(renamed.map(([from, to]) => `${from} → ${to}`)),
+    });
+}
+
+/** One tap to send again everything that failed, whatever the reason. */
+function RetryBar({ items, onRetryAll }) {
+  const failed = items.filter((item) => item.status === "error").length;
+  if (!failed) return null;
+  const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+  return (
+    <div className="flex animate-rise justify-end">
+      <div className="flex w-[30rem] max-w-full items-center gap-3 rounded-2xl bg-danger-soft px-3 py-2 text-danger">
+        <p className="min-w-0 flex-1 text-xs font-medium">
+          {plural(failed, "file")} did not send{offline ? " · waiting for connection" : ""}
+        </p>
+        <Button variant="secondary" size="sm" onClick={onRetryAll}>
+          <RotateCw />
+          Retry all
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function UploadCard({ item, onCancel, onRetry }) {
   const progress = item.size ? item.loaded / item.size : item.status === "done" ? 1 : 0;
   const tone = item.status === "error" ? "danger" : item.status === "done" ? "success" : "data";
@@ -610,14 +642,21 @@ export function Thread({
 }) {
   const chat = useChat(syncUrl, { role, onPeerMessages, onPeerUnsent });
   const uploads = useUploads({
-    onSent: chat.addMessage,
+    scope: chat.chat?.id ? `${role}:${chat.chat.id}` : null,
+    onSent: (message) => (message ? chat.addMessage(message) : chat.refresh()),
     onError: (error) => toast.error(error.message),
+    onRestored: (total) =>
+      toast(`Resuming ${plural(total, "file")}`, { description: "Picking up where sending left off." }),
   });
   const scroller = useRef(null);
   const pinned = useRef(true);
   const [dragging, setDragging] = useState(false);
   const seeded = useRef(false);
   const { add } = uploads;
+  const chatFiles = useRef([]);
+  useEffect(() => {
+    chatFiles.current = chat.messages.filter((message) => message.file?.name).map((message) => message.file);
+  });
 
   // Search: null while closed.
   const [search, setSearch] = useState(null);
@@ -819,7 +858,7 @@ export function Thread({
     if (seeded.current || !initialFiles?.length) return;
     const timer = setTimeout(() => {
       seeded.current = true;
-      add(initialFiles, filesUrl);
+      reportAdded(add(initialFiles, filesUrl, chatFiles.current));
     }, 0);
     return () => clearTimeout(timer);
   }, [add, initialFiles, filesUrl]);
@@ -844,7 +883,7 @@ export function Thread({
   const sendFiles = (files) => {
     if (!canSend || !files?.length) return;
     pinned.current = true;
-    add(files, filesUrl);
+    reportAdded(add(files, filesUrl, chatFiles.current));
   };
   useEffect(() => {
     dropFiles.current = canSend && !chat.ended ? sendFiles : null;
@@ -999,6 +1038,7 @@ export function Thread({
             {chat.incoming.map((file) => (
               <IncomingCard key={file.id} file={file} peerName={peerName} />
             ))}
+            <RetryBar items={uploads.items} onRetryAll={() => uploads.retryAll()} />
             {uploads.items.map((item) => (
               <UploadCard key={item.key} item={item} onCancel={uploads.cancel} onRetry={uploads.retry} />
             ))}
