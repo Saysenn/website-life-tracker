@@ -4,6 +4,18 @@ import { db } from "@/db";
 import { transferChats, transferChunks, transferFiles, transferLink, transferMessages } from "@/db/schema";
 import { HttpError } from "./access";
 import {
+  BUCKET_PART_SIZE,
+  bucketLimitBytes,
+  bucketOn,
+  finishUpload,
+  partLinks,
+  readStored,
+  removeStored,
+  startUpload,
+  storedSize,
+  uploadedParts,
+} from "./bucket";
+import {
   CHUNK_SIZE,
   GUEST_QUOTA_BYTES,
   MAX_FILE_BYTES,
@@ -15,6 +27,7 @@ import {
   TYPING_MS,
 } from "./constants";
 import { hashToken, randomId, sameText, seal, sealText, selfToken, unseal, unsealText } from "./crypto";
+import { assertRelay, pruneRelay } from "./relay";
 import { autoDeleteOn, expiryOf, rememberAutoDelete } from "./settings";
 
 const STARTS_PER_HOUR = 5;
@@ -89,6 +102,17 @@ export async function purgeExpired({ force = false } = {}) {
   const now = Date.now();
   if (!force && now - lastPurge < 60_000) return;
   lastPurge = now;
+  try {
+    await purge(now);
+  } catch (error) {
+    // Storage is down: the rows stay, so the next round tries again. The page asking must still load.
+    if (!(error instanceof HttpError)) throw error;
+    console.error("File transfer cleanup will retry", error.message);
+  }
+}
+
+async function purge(now) {
+  await pruneRelay();
 
   if (await autoDeleteOn()) {
     const expired = await db
@@ -113,6 +137,16 @@ export async function purgeExpired({ force = false } = {}) {
 
 async function deleteFileRows(ids) {
   if (!ids.length) return;
+  const stored = await db
+    .select({ id: transferFiles.id, uploadId: transferFiles.uploadId, status: transferFiles.status })
+    .from(transferFiles)
+    .where(and(inArray(transferFiles.id, ids), isNotNull(transferFiles.uploadId)));
+  // The bucket first: if it fails the rows are still here to try again, and no file is left behind unseen.
+  for (let at = 0; at < stored.length; at += 10) {
+    await Promise.all(
+      stored.slice(at, at + 10).map((file) => removeStored(file.id, file.uploadId, file.status === "uploading")),
+    );
+  }
   await db.delete(transferChunks).where(inArray(transferChunks.fileId, ids));
   await db.delete(transferFiles).where(inArray(transferFiles.id, ids));
 }
@@ -298,6 +332,31 @@ function messageView(message, filesById) {
   };
 }
 
+/** The chat polls every second while a file arrives; asking the bucket that often would be waste. */
+const PARTS_FRESH_MS = 3000;
+const partsSeen = new Map();
+
+async function bucketPartCount(file) {
+  const seen = partsSeen.get(file.id);
+  if (seen && Date.now() - seen.at < PARTS_FRESH_MS) return seen.total;
+  const parts = await uploadedParts(file.id, file.uploadId).catch(() => null);
+  const total = parts?.length ?? seen?.total ?? 0;
+  if (partsSeen.size > 200) partsSeen.clear();
+  partsSeen.set(file.id, { at: Date.now(), total });
+  return total;
+}
+
+/** Parts received so far, by file id. */
+async function progressOf(files) {
+  const inBucket = files.filter((file) => file.uploadId);
+  const [counts, totals] = await Promise.all([
+    receivedCounts(files.filter((file) => !file.uploadId).map((file) => file.id)),
+    Promise.all(inBucket.map(bucketPartCount)),
+  ]);
+  inBucket.forEach((file, at) => counts.set(file.id, totals[at]));
+  return counts;
+}
+
 async function receivedCounts(fileIds) {
   if (!fileIds.length) return new Map();
   const rows = await db
@@ -340,7 +399,7 @@ export async function syncChat(chat, role, { after = 0, known, typing = false, v
   const filesById = new Map(files.map((file) => [file.id, file]));
   const peer = peerOf(role);
   const incomingFiles = files.filter((file) => file.status === "uploading" && file.sender === peer);
-  const received = await receivedCounts(incomingFiles.map((file) => file.id));
+  const received = await progressOf(incomingFiles);
 
   const latestId = messages.at(-1)?.id ?? cursor;
   const mine = role === "admin" ? "admin" : "guest";
@@ -473,22 +532,39 @@ export async function createFile(chat, role, { name, size, type }) {
     if (Number(used.total ?? 0) + bytes > GUEST_QUOTA_BYTES) throw new HttpError(413, "This chat has reached its 3 GB limit.");
   }
 
+  const id = randomId(16);
+  // An empty file has no part to send to a bucket.
+  const direct = bucketOn() && bytes > 0;
+  let uploadId = null;
+  if (direct) {
+    const [stored] = await db
+      .select({ total: sum(transferFiles.size) })
+      .from(transferFiles)
+      .where(isNotNull(transferFiles.uploadId));
+    if (Number(stored.total ?? 0) + bytes > bucketLimitBytes()) {
+      throw new HttpError(413, "File storage is full. Delete some old files first.");
+    }
+    uploadId = await startUpload(id);
+  } else await assertRelay(bytes);
+
+  const chunkSize = direct ? BUCKET_PART_SIZE : CHUNK_SIZE;
   const [file] = await db
     .insert(transferFiles)
     .values({
-      id: randomId(16),
+      id,
       chatId: chat.id,
       sender: role,
       name: cleanFileName(name),
       type: cleanType(type),
       size: bytes,
-      chunkSize: CHUNK_SIZE,
-      chunkCount: Math.max(1, Math.ceil(bytes / CHUNK_SIZE)),
+      chunkSize,
+      chunkCount: Math.max(1, Math.ceil(bytes / chunkSize)),
+      uploadId,
       createdAt: Date.now(),
       expiresAt: chat.createdAt + RETENTION_MS,
     })
     .returning();
-  return { id: file.id, chunkSize: file.chunkSize, chunkCount: file.chunkCount };
+  return { id: file.id, chunkSize: file.chunkSize, chunkCount: file.chunkCount, links: await linksFor(file, []) };
 }
 
 export async function getFile(id) {
@@ -501,8 +577,43 @@ function expectedLength(file, index) {
   return index === file.chunkCount - 1 ? file.size - index * file.chunkSize : file.chunkSize;
 }
 
-/** The parts of an unfinished upload the server already holds, so a retry sends only the rest. */
-export async function receivedParts(fileId) {
+/** Where the browser sends the parts still missing, or undefined when they go through the app. */
+function linksFor(file, received) {
+  if (!file.uploadId) return undefined;
+  const have = new Set(received);
+  const missing = Array.from({ length: file.chunkCount }, (_, index) => index).filter((index) => !have.has(index));
+  return partLinks(file.id, file.uploadId, missing);
+}
+
+/** The parts of an unfinished upload already held, so a retry sends only the rest, and where to send those. */
+export async function resumeUpload(file) {
+  if (file.status === "ready") return { received: [] };
+  if (!file.uploadId) return { received: await receivedParts(file.id) };
+  const parts = await uploadedParts(file.id, file.uploadId);
+  if (!parts) {
+    // Closed with every byte in place means only the last step was lost; otherwise it has to start over.
+    if ((await storedSize(file.id)) !== file.size) throw new HttpError(404, "This upload has expired.");
+    return { received: Array.from({ length: file.chunkCount }, (_, index) => index), links: {} };
+  }
+  const received = parts.filter((part) => part.size === expectedLength(file, part.index)).map((part) => part.index);
+  return { received, links: await linksFor(file, received) };
+}
+
+async function finishStored(file) {
+  const parts = await uploadedParts(file.id, file.uploadId);
+  if (!parts) {
+    if ((await storedSize(file.id)) === file.size) return;
+    throw new HttpError(409, "Some parts are missing. Retrying.");
+  }
+  // The links do not limit how much is sent to them, so sizes are checked here.
+  const good = parts.filter((part) => part.index < file.chunkCount && part.size === expectedLength(file, part.index));
+  if (good.length !== file.chunkCount || parts.length !== good.length) {
+    throw new HttpError(409, "Some parts are missing. Retrying.");
+  }
+  await finishUpload(file.id, file.uploadId, good);
+}
+
+async function receivedParts(fileId) {
   const rows = await db
     .select({ index: transferChunks.index })
     .from(transferChunks)
@@ -512,6 +623,7 @@ export async function receivedParts(fileId) {
 
 export async function putChunk(file, index, data) {
   if (file.status !== "uploading") throw new HttpError(409, "This upload is already finished.");
+  if (file.uploadId) throw new HttpError(409, "This file is sent to storage directly.");
   if (!Number.isInteger(index) || index < 0 || index >= file.chunkCount) throw new HttpError(400, "Invalid part.");
   if (data.byteLength !== expectedLength(file, index)) throw new HttpError(400, "That part arrived incomplete. Retrying.");
 
@@ -523,8 +635,11 @@ export async function putChunk(file, index, data) {
 
 export async function completeFile(file) {
   if (file.status === "ready") throw new HttpError(409, "This upload is already finished.");
-  const received = (await receivedCounts([file.id])).get(file.id) ?? 0;
-  if (received !== file.chunkCount) throw new HttpError(409, "Some parts are missing. Retrying.");
+  if (file.uploadId) await finishStored(file);
+  else {
+    const received = (await receivedCounts([file.id])).get(file.id) ?? 0;
+    if (received !== file.chunkCount) throw new HttpError(409, "Some parts are missing. Retrying.");
+  }
 
   const updated = await db
     .update(transferFiles)
@@ -599,8 +714,25 @@ export async function deleteFile(file) {
 /** Parts fetched ahead of the one being sent, so a download does not wait on the database between parts. */
 const READ_AHEAD = 4;
 
+/** A stream that only asks the bucket for the file once someone reads it. */
+function storedStream(file) {
+  let reader;
+  return new ReadableStream({
+    async pull(controller) {
+      reader ??= (await readStored(file.id)).getReader();
+      const { value, done } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel(reason) {
+      return reader?.cancel(reason);
+    },
+  });
+}
+
 /** Streams the decrypted file part by part, so large files never sit in memory. */
 export function fileStream(file) {
+  if (file.uploadId) return storedStream(file);
   let index = 0;
   const ahead = [];
   const fetchPart = async (part) => {

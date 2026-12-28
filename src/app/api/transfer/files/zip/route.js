@@ -1,5 +1,7 @@
 import { Zip, ZipPassThrough } from "fflate";
+import { NextResponse } from "next/server";
 import { HttpError, guestChat, isAdminRequest, route } from "@/lib/transfer/access";
+import { spendRelay } from "@/lib/transfer/relay";
 import { scrubbedFile } from "@/lib/transfer/scrub";
 import { getChat, readyFiles } from "@/lib/transfer/store";
 
@@ -80,6 +82,7 @@ const MAX_PICKED = 1000;
 
 /**
  * ?chat=<id> for one chat, ?all=1 for every file (admin only). Guests always get their own chat.
+ * Add ?list=1 for the file list instead, from which the browser makes the zip itself.
  * Add ?ids=a,b,c to zip only those files; ids outside the chat are ignored.
  */
 export const GET = route(async (request) => {
@@ -103,7 +106,16 @@ export const GET = route(async (request) => {
   const stamp = new Date().toISOString().slice(0, 10);
   const label = chatId ? safe(files[0].chatName) : "All files";
   const name = `${label} ${stamp}.zip`;
-  return new Response(zipStream(files, uniquePaths(files, !chatId)), {
+  const paths = uniquePaths(files, !chatId);
+  if (params.get("list") === "1") {
+    return NextResponse.json({
+      name,
+      stream: files.every((file) => !file.uploadId),
+      files: files.map((file, at) => ({ id: file.id, path: paths[at], size: file.size, createdAt: file.createdAt })),
+    });
+  }
+  await spendRelay(total);
+  return new Response(zipStream(files, paths), {
     headers: {
       "Content-Type": "application/zip",
       "Content-Disposition": `attachment; filename="${name.replace(/[^\x20-\x7E]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`,

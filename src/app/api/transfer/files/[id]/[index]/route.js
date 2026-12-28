@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { HttpError, route } from "@/lib/transfer/access";
 import { CHUNK_SIZE } from "@/lib/transfer/constants";
 import { canUpload } from "@/lib/transfer/permissions";
+import { spendRelay } from "@/lib/transfer/relay";
 import { getFile, putChunk } from "@/lib/transfer/store";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,7 @@ export const PUT = route(async (request, { params }) => {
     return file;
   });
   const [file, data] = await Promise.all([allowed, request.arrayBuffer()]);
+  await spendRelay(data.byteLength);
   await putChunk(file, Number(index), new Uint8Array(data));
   return NextResponse.json({ ok: true });
 });

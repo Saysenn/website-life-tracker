@@ -154,6 +154,31 @@ Set `DEVICE_KEY` on Vercel (`openssl rand -hex 24`) and redeploy. From then on a
 
 To unlock a device, open `https://your-app.vercel.app/unlock/<DEVICE_KEY>` in it once. It stays unlocked for 400 days, or until its cookies are cleared, then open the same link again. To lock every device out, change `DEVICE_KEY` and redeploy, then unlock the ones you still use.
 
+## File transfer storage
+
+Vercel's free plan pauses the whole site once 10 GB pass through its functions in 30 days. So file transfer keeps its files in a storage bucket, which browsers use directly. Without a bucket, files go through Vercel and stop at 7 GB in 31 days (`TRANSFER_RELAY_GB`), so the rest of the site stays up.
+
+1. Create a **private** bucket on Cloudflare R2 or Backblaze B2, and a key that can read and write only that bucket.
+2. Put these in `.env.local`, and in the Vercel project settings:
+
+   | Variable | Value |
+   | --- | --- |
+   | `STORAGE_ENDPOINT` | R2: `https://<account id>.r2.cloudflarestorage.com`. B2: the bucket's endpoint, such as `https://s3.us-west-004.backblazeb2.com` |
+   | `STORAGE_BUCKET` | the bucket's name |
+   | `STORAGE_KEY_ID` | R2: Access Key ID. B2: keyID |
+   | `STORAGE_SECRET_KEY` | R2: Secret Access Key. B2: applicationKey |
+
+3. Allow your site to use the bucket. On R2: bucket, Settings, CORS policy:
+
+   ```json
+   [{ "AllowedOrigins": ["https://your-app.vercel.app"], "AllowedMethods": ["GET", "PUT"], "AllowedHeaders": ["*"], "ExposeHeaders": ["ETag"], "MaxAgeSeconds": 3600 }]
+   ```
+
+4. Run `npm run storage:check -- https://your-app.vercel.app`. It tests the key and the rule, and adds the rule itself if the key is allowed to.
+5. Redeploy.
+
+New files stop at 9 GB stored (`STORAGE_LIMIT_GB`), because storage past 10 GB is billed. Files already in the database stay there and still download through Vercel. Files in the bucket are encrypted by the storage provider, not by `TRANSFER_SECRET`; messages and file names still are encrypted by the app.
+
 ## File transfer only login
 
 Set `FILES_USERNAME` and `FILES_PASSWORD` on Vercel and redeploy. They sign in at `/files`, which works from any device even with the device lock on, and only accepts this account. It opens File transfer and nothing else: no sidebar, no companies, no settings, and every other page or action is refused.

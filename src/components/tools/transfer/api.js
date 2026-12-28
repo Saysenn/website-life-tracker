@@ -147,7 +147,8 @@ async function retrying(task, signal, tries = 5) {
   }
 }
 
-function putPart(url, blob, onProgress, signal) {
+/** `direct` means the url is a signed link to the storage bucket, not our own API. */
+function putPart(url, blob, onProgress, signal, direct) {
   return new Promise((resolve, reject) => {
     // Cancelled while the part was waiting for a slot: the abort event has already fired, so it would never
     // reach this request.
@@ -168,14 +169,18 @@ function putPart(url, blob, onProgress, signal) {
       signal?.removeEventListener("abort", abort);
     };
     xhr.open("PUT", url);
-    xhr.setRequestHeader("x-transfer", "1");
-    xhr.setRequestHeader("content-type", "application/octet-stream");
+    if (!direct) {
+      xhr.setRequestHeader("x-transfer", "1");
+      xhr.setRequestHeader("content-type", "application/octet-stream");
+    }
     xhr.upload.onprogress = (event) => {
       alive();
       onProgress(event.loaded);
     };
     xhr.onload = () => {
       if (xhr.status < 300) return resolve();
+      // Storage refusing a link usually means it ran out: sending again asks for a new one.
+      if (direct) return reject(Object.assign(new Error("Upload interrupted."), { status: 0, refused: xhr.status < 500 }));
       let message = "Upload failed.";
       try {
         message = JSON.parse(xhr.responseText).error || message;
@@ -208,11 +213,11 @@ async function resumeFrom(upload, file, signal) {
     call(`/api/transfer/files/${upload.id}`, { method: "DELETE" }).catch(() => {});
     return null;
   }
-  return { id: upload.id, chunkSize: state.chunkSize, chunkCount: state.chunkCount, received: new Set(state.received) };
+  return { id: upload.id, chunkSize: state.chunkSize, chunkCount: state.chunkCount, received: new Set(state.received), links: state.links };
 }
 
 /**
- * Sends a file in 3 MB parts through the shared pool, retrying each part with backoff.
+ * Sends a file in parts (to storage directly when the server gives links) through the shared pool, retrying each part with backoff.
  * `upload` is an earlier attempt ({ id, chunkSize, chunkCount }): only the parts the server is missing go again.
  * `onCreated` gets a fresh upload's details so the caller can resume it later. Calls onProgress with the
  * bytes sent so far; they can all be out a moment before the server has stored them. Resolves with the chat message, or null when the upload had already
@@ -241,7 +246,7 @@ async function send({ file, createUrl, upload, onCreated, onProgress, signal }, 
   }
 
   const { id, chunkSize, chunkCount } = target;
-  let received = target.received;
+  let { received, links } = target;
   const sizeOf = (index) => Math.min(chunkSize, file.size - index * chunkSize);
   const sent = Array.from({ length: chunkCount }, (_, index) => (received.has(index) ? sizeOf(index) : 0));
   const report = () => onProgress(sent.reduce((total, value) => total + value, 0));
@@ -258,13 +263,14 @@ async function send({ file, createUrl, upload, onCreated, onProgress, signal }, 
       const startedAt = performance.now();
       try {
         await putPart(
-          `/api/transfer/files/${id}/${index}`,
+          links?.[index] ?? `/api/transfer/files/${id}/${index}`,
           part,
           (loaded) => {
             sent[index] = loaded;
             report();
           },
           local.signal,
+          Boolean(links?.[index]),
         );
         sent[index] = part.size;
         report();
@@ -273,7 +279,7 @@ async function send({ file, createUrl, upload, onCreated, onProgress, signal }, 
       } catch (error) {
         sent[index] = 0;
         report();
-        if (error.aborted || PART_FATAL.includes(error.status) || attempt >= 6 || offline()) throw error;
+        if (error.aborted || (error.refused && attempt >= 1) || PART_FATAL.includes(error.status) || attempt >= 6 || offline()) throw error;
         pool.struggled();
         await wait(Math.min(10_000, 500 * 2 ** attempt), local.signal);
       }
@@ -313,6 +319,7 @@ async function send({ file, createUrl, upload, onCreated, onProgress, signal }, 
         if (state === "done") return null;
         if (!state) throw error;
         received = state.received;
+        links = state.links;
         sent.forEach((_, index) => (sent[index] = received.has(index) ? sizeOf(index) : 0));
         report();
       }

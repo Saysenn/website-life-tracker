@@ -113,5 +113,6 @@ export default function proxy(request, event) {
 
 export const config = {
   // The installable apps' manifests and icons are fetched by the browser without cookies, so they skip the login check.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|robots.txt|recorder.webmanifest|recorder-icon-|apps/).*)"],
+  // File parts and downloads check access themselves; going through here would bill their bytes twice.
+  matcher: ["/((?!api/transfer/files/|_next/static|_next/image|favicon.ico|icon.svg|robots.txt|recorder.webmanifest|recorder-icon-|apps/).*)"],
 };

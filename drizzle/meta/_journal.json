@@ -106,6 +106,13 @@
       "when": 1795181551545,
       "tag": "0014_transfer_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1798465420486,
+      "tag": "0015_transfer_storage",
+      "breakpoints": true
     }
   ]
 }

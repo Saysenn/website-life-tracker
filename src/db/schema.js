@@ -173,6 +173,8 @@ export const transferFiles = sqliteTable(
     status: text("status").notNull().default("uploading"),
     createdAt: integer("created_at").notNull(),
     expiresAt: integer("expires_at").notNull(),
+    /** Set when the bytes are in the storage bucket rather than in transfer_chunks. */
+    uploadId: text("upload_id"),
   },
   (table) => [index("transfer_files_chat_idx").on(table.chatId), index("transfer_files_expires_idx").on(table.expiresAt)],
 );
@@ -186,6 +188,12 @@ export const transferChunks = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.fileId, table.index] })],
 );
+
+/** File bytes that passed through the app, per day (days since 1970). */
+export const transferRelay = sqliteTable("transfer_relay", {
+  day: integer("day").primaryKey(),
+  bytes: integer("bytes").notNull(),
+});
 
 export const transferMessages = sqliteTable(
   "transfer_messages",

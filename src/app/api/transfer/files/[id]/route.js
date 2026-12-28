@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
-import { route } from "@/lib/transfer/access";
+import { HttpError, route } from "@/lib/transfer/access";
+import { PREVIEW_REDIRECT_SECONDS, downloadLink } from "@/lib/transfer/bucket";
 import { INLINE_TYPES } from "@/lib/transfer/constants";
 import { notifyAdmin } from "@/lib/transfer/notify";
 import { canDelete, canRead, canUpload } from "@/lib/transfer/permissions";
+import { spendRelay } from "@/lib/transfer/relay";
 import { scrubbedFile } from "@/lib/transfer/scrub";
-import { completeFile, deleteFile, getFile, receivedParts } from "@/lib/transfer/store";
+import { completeFile, deleteFile, getFile, resumeUpload } from "@/lib/transfer/store";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -24,17 +26,31 @@ export const GET = route(async (request, { params }) => {
       size: file.size,
       chunkSize: file.chunkSize,
       chunkCount: file.chunkCount,
-      received: file.status === "ready" ? [] : await receivedParts(file.id),
+      ...(await resumeUpload(file)),
     });
   }
   await canRead(file);
   const inline = request.nextUrl.searchParams.get("inline") === "1" && INLINE_TYPES.includes(file.type);
+  const type = inline ? file.type : "application/octet-stream";
+  const disposition = contentDisposition(inline ? "inline" : "attachment", file.name);
+  if (file.uploadId) {
+    if (file.status !== "ready") throw new HttpError(409, "That file is still uploading.");
+    // Straight from storage: the bytes never pass through here.
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: await downloadLink(file.id, { type, disposition }),
+        "Cache-Control": inline ? `private, max-age=${PREVIEW_REDIRECT_SECONDS}` : "private, no-store",
+      },
+    });
+  }
+  await spendRelay(file.size);
   const { body, size } = await scrubbedFile(file);
   return new Response(body, {
     headers: {
-      "Content-Type": inline ? file.type : "application/octet-stream",
+      "Content-Type": type,
       "Content-Length": String(size),
-      "Content-Disposition": contentDisposition(inline ? "inline" : "attachment", file.name),
+      "Content-Disposition": disposition,
       "Content-Security-Policy": "default-src 'none'; sandbox",
       // A stored file never changes, so the browser keeps previews for a day instead of pulling them through
       // the server on every view. Vercel bills those bytes as Fast Origin Transfer.

@@ -36,6 +36,7 @@ import { cn, plural } from "@/lib/utils";
 import { ProgressBar } from "../drop-zone";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { call } from "./api";
+import { downloadZip } from "./download-zip";
 import { clock, dayLabel, duration } from "./format";
 import { SHARE_LIMIT, downloadEach, galleryMode, isMedia, loadMedia, shareMedia } from "./save-media";
 import { EMPTY_SEARCH, Highlight, SearchBar, SelectBar, Tick, matches, searchActive, termsOf } from "./thread-tools";
@@ -761,15 +762,18 @@ export function Thread({
       return;
     }
     const single = pickedFiles.length === 1;
+    if (!single) {
+      downloadZip(`${zipUrl}${zipUrl.includes("?") ? "&" : "?"}ids=${pickedFiles.map((file) => file.id).join(",")}`);
+      setPicked(null);
+      return;
+    }
     const link = document.createElement("a");
-    link.href = single
-      ? fileUrl(pickedFiles[0].id)
-      : `${zipUrl}${zipUrl.includes("?") ? "&" : "?"}ids=${pickedFiles.map((file) => file.id).join(",")}`;
-    link.download = single ? pickedFiles[0].name : "";
+    link.href = fileUrl(pickedFiles[0].id);
+    link.download = pickedFiles[0].name;
     document.body.append(link);
     link.click();
     link.remove();
-    toast.success(single ? `Downloading ${pickedFiles[0].name}` : `Downloading ${pickedFiles.length} files as a zip`, {
+    toast.success(`Downloading ${pickedFiles[0].name}`, {
       description: formatBytes(pickedBytes),
     });
     setPicked(null);
