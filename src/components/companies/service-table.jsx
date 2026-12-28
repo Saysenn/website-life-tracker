@@ -1,13 +1,13 @@
 "use client";
 
 import { useDraggable } from "@dnd-kit/core";
-import { Archive, CalendarCheck, GripVertical, Monitor } from "lucide-react";
+import { Archive, CalendarCheck, CalendarClock, GripVertical, Monitor } from "lucide-react";
 import { CopyPassword } from "@/components/companies/copy-password";
 import { DaysLeft, StatusBadge } from "@/components/ui/status";
 import { Tooltip } from "@/components/ui/tooltip";
 import { formatDate } from "@/lib/dates";
 import { formatMoney, formatUsdt, priceOf, usdtOf } from "@/lib/money";
-import { STATUSES } from "@/lib/services";
+import { STATUSES, advanceDates } from "@/lib/services";
 import { cn } from "@/lib/utils";
 
 export const SERVICE_ICONS = { rdp: Monitor };
@@ -27,7 +27,7 @@ const headClass = "px-2 py-1.5 text-left text-2xs font-medium text-ink-3";
 // Server rows carry an extra account column, so payment waits for more room there
 const paymentCell = (service) => (service.key === "rdp" ? "@min-[108rem]:table-cell" : "@min-[84rem]:table-cell");
 
-export function ServiceTable({ service, rows, pricing, selectedId, onSelect, onRenewToday, onCloseService }) {
+export function ServiceTable({ service, rows, today, pricing, selectedId, onSelect, onRenewToday, onRenewAdvance, onCloseService }) {
   return (
     <div className="@container">
       <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
@@ -42,7 +42,7 @@ export function ServiceTable({ service, rows, pricing, selectedId, onSelect, onR
             )}
             {service.billable && <th className={cn(headClass, "hidden w-[12rem] @min-[68rem]:table-cell")}>Price</th>}
             <th className={cn(headClass, "hidden w-[13rem]", paymentCell(service))}>Payment</th>
-            <th className={cn(headClass, "text-right", service.key === "rdp" ? "w-[10.5rem]" : "w-[8rem]")}>Actions</th>
+            <th className={cn(headClass, "text-right", service.key === "rdp" ? "w-[10.5rem] @min-[58rem]:w-[15.4rem]" : "w-[8rem] @min-[58rem]:w-[10rem]")}>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -51,10 +51,12 @@ export function ServiceTable({ service, rows, pricing, selectedId, onSelect, onR
               key={row.company.id}
               row={row}
               service={service}
+              today={today}
               pricing={pricing}
               selected={row.company.id === selectedId}
               onSelect={onSelect}
               onRenewToday={onRenewToday}
+              onRenewAdvance={onRenewAdvance}
               onCloseService={onCloseService}
             />
           ))}
@@ -87,9 +89,10 @@ function Muted({ children = "Not set" }) {
   return <span className="text-ink-4">{children}</span>;
 }
 
-function ServiceRow({ row, service, pricing, selected, onSelect, onRenewToday, onCloseService }) {
+function ServiceRow({ row, service, today, pricing, selected, onSelect, onRenewToday, onRenewAdvance, onCloseService }) {
   const { company, state } = row;
   const price = priceOf(company, service, pricing);
+  const canAdvance = Boolean(advanceDates(state.start, state.end, service, today));
   const { setNodeRef, listeners, isDragging } = useDraggable({
     id: `${service.key}:${company.id}`,
     data: { company },
@@ -176,7 +179,7 @@ function ServiceRow({ row, service, pricing, selected, onSelect, onRenewToday, o
         )}
       </td>
       <td className={cell}>
-        <div className="flex items-center justify-end gap-0.5">
+        <div className="flex flex-wrap items-center justify-end gap-0.5">
           {service.key === "rdp" && company.hasProviderPassword && (
             <CopyPassword companyId={company.id} kind="provider" />
           )}
@@ -184,6 +187,11 @@ function ServiceRow({ row, service, pricing, selected, onSelect, onRenewToday, o
           <RowAction label={`${service.label} renewed today`} onClick={() => onRenewToday(company, service)}>
             <CalendarCheck />
           </RowAction>
+          {canAdvance && (
+            <RowAction label={`${service.label} renewed in advance`} onClick={() => onRenewAdvance(company, service)}>
+              <CalendarClock />
+            </RowAction>
+          )}
           <RowAction label={`Close ${service.label} and archive it`} onClick={() => onCloseService(company, service)}>
             <Archive />
           </RowAction>

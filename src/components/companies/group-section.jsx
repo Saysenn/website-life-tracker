@@ -24,6 +24,7 @@ export function GroupSection({
   section,
   collapsed,
   dragging,
+  today,
   pricing,
   selectedId,
   onToggle,
@@ -33,6 +34,7 @@ export function GroupSection({
   onEdit,
   onDelete,
   onRenewToday,
+  onRenewAdvance,
   onCloseService,
 }) {
   const { group, members, tables, active } = section;
@@ -152,10 +154,12 @@ export function GroupSection({
               <ServiceTable
                 service={active.service}
                 rows={active.rows}
+                today={today}
                 pricing={pricing}
                 selectedId={selectedId}
                 onSelect={onSelect}
                 onRenewToday={onRenewToday}
+                onRenewAdvance={onRenewAdvance}
                 onCloseService={onCloseService}
               />
             ) : (

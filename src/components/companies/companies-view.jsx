@@ -17,7 +17,7 @@ import { useStoredState } from "@/hooks/use-stored-state";
 import { formatDate, utcStamp } from "@/lib/dates";
 import { addPrice, priceOf, usdtOf } from "@/lib/money";
 import { paymentOptions } from "@/lib/options";
-import { endFrom, isArchived, matchesStatus, openStates, SERVICES, serviceState, termOf } from "@/lib/services";
+import { advanceDates, endFrom, isArchived, matchesStatus, openStates, SERVICES, serviceState, termOf } from "@/lib/services";
 import { matches, plural } from "@/lib/utils";
 import { CompanyDetails } from "./company-details";
 import { CompanyForm } from "./company-form";
@@ -379,7 +379,9 @@ export function CompaniesView({ companies, groups, nameHistory, rules, pricing, 
         return;
       }
       if (previous) {
-        toast.success(`${service.label} renewed until ${formatDate(dates.end)}`, {
+        const ahead = dates.start > today;
+        toast.success(`${service.label} renewed ${ahead ? "in advance " : ""}until ${formatDate(dates.end)}`, {
+          description: ahead ? `Not started until ${formatDate(dates.start)}` : undefined,
           action: { label: "Undo", onClick: () => updateDates(company, service, previous) },
         });
       }
@@ -390,6 +392,12 @@ export function CompaniesView({ companies, groups, nameHistory, rules, pricing, 
     const previous = { start: company[service.start], end: company[service.end] };
     const months = termOf(previous.start, previous.end, service);
     updateDates(company, service, { start: today, end: endFrom(service, today, months) }, previous);
+  }
+
+  function handleRenewAdvance(company, service) {
+    const previous = { start: company[service.start], end: company[service.end] };
+    const dates = advanceDates(previous.start, previous.end, service, today);
+    if (dates) updateDates(company, service, dates, previous);
   }
 
   function handleCloseService(company, service) {
@@ -531,6 +539,7 @@ export function CompaniesView({ companies, groups, nameHistory, rules, pricing, 
                   section={section}
                   collapsed={collapsed.includes(section.key)}
                   dragging={dragging}
+                  today={today}
                   pricing={pricing}
                   selectedId={activeId}
                   onToggle={() => toggleSection(section.key)}
@@ -540,6 +549,7 @@ export function CompaniesView({ companies, groups, nameHistory, rules, pricing, 
                   onEdit={() => setGroupDialog({ group: section.group })}
                   onDelete={() => setGroupToDelete(section.group)}
                   onRenewToday={handleRenewToday}
+                  onRenewAdvance={handleRenewAdvance}
                   onCloseService={handleCloseService}
                 />
               ))}

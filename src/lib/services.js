@@ -45,6 +45,15 @@ export function termOf(start, end, service) {
 
 export const endFrom = (service, start, months = service.months) => shiftMonths(start, months);
 
+/**
+ * Paid before the renewal date: the next term starts on that date, so the server shows as Not started until then.
+ * Null when there is nothing to renew ahead: no date, already due, or already renewed in advance.
+ */
+export function advanceDates(start, end, service, today) {
+  if (!end || end <= today || (start && start > today)) return null;
+  return { start: end, end: endFrom(service, end, termOf(start, end, service)) };
+}
+
 export const STATUSES = {
   active: "Active",
   renewed: "Renewed",

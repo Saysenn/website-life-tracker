@@ -12,7 +12,7 @@ Built with Next.js (App Router, plain JavaScript), Auth.js, Drizzle ORM on SQLit
 * Automatic status per service: Active, Renewed, Renewal, Suspended, Rebuy, Ended, Not started, Not set
 * Renewal starts when the first reminder is due, so it follows the reminder days you set
 * After an RDP renewal date passes it shows as Suspended for the grace period, 6 days by default, then Rebuy
-* Actions on every row: mark it renewed today, or close it so it stops renewing and moves to the Archive page
+* Actions on every row: mark it renewed today, mark it renewed in advance (it shows as Not started until the renewal date), or close it so it stops renewing and moves to the Archive page
 * End dates fill in from the start date: a server renews 1 month later
 * One click renew moves the start date forward and sets the next end date the same way
 * Drag a company onto another group to move it, with undo

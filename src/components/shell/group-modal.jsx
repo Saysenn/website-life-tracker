@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, CalendarCheck } from "lucide-react";
+import { Archive, CalendarCheck, CalendarClock } from "lucide-react";
 import { startTransition, useMemo, useOptimistic } from "react";
 import { toast } from "sonner";
 import { closeService, reopenService, setServiceDates } from "@/actions/companies";
@@ -11,19 +11,19 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { daysUntil, formatDate, relativeDays } from "@/lib/dates";
 import { panelTotals } from "@/lib/group-panel";
 import { formatMoney, formatTotals, formatUsdt } from "@/lib/money";
-import { BILLABLE, endFrom, termOf } from "@/lib/services";
+import { BILLABLE, advanceDates, endFrom, termOf } from "@/lib/services";
 import { cn, plural } from "@/lib/utils";
 
 const service = BILLABLE[0];
 const tones = { rebuy: "text-danger", suspended: "text-serious", ended: "text-danger", renewal: "text-warning" };
 
 const grid =
-  "grid grid-cols-[minmax(0,1fr)_8.5rem_5.4rem] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_8rem_7.5rem_8.5rem_5.4rem]";
+  "grid grid-cols-[minmax(0,1fr)_8.5rem_5.4rem] items-center gap-x-3 sm:grid-cols-[minmax(0,1fr)_8rem_7.5rem_8.5rem_13.8rem]";
 
 function reducer(rows, action) {
   if (action.type === "remove") return rows.filter((row) => row.id !== action.id);
   return rows.map((row) =>
-    row.id === action.id ? { ...row, start: action.start, end: action.end, days: action.days, status: "renewed" } : row,
+    row.id === action.id ? { ...row, start: action.start, end: action.end, days: action.days, status: action.status } : row,
   );
 }
 
@@ -58,12 +58,21 @@ export function GroupModal({ panel, today, currency, onClose }) {
   const [rows, applyRows] = useOptimistic(panel?.rows ?? [], reducer);
   const totals = useMemo(() => panelTotals(rows, today), [rows, today]);
 
-  function renew(row) {
-    const end = endFrom(service, today, termOf(row.start, row.end, service));
+  function renew(row, ahead) {
+    const dates = ahead ?? { start: today, end: endFrom(service, today, termOf(row.start, row.end, service)) };
+    const { start, end } = dates;
     startTransition(async () => {
-      applyRows({ type: "renew", id: row.id, start: today, end, days: daysUntil(end, today) });
-      const result = await setServiceDates(row.id, service.key, { start: today, end });
-      if (result.ok) toast.success(`${row.name} renewed until ${formatDate(end)}`);
+      applyRows({ type: "renew", id: row.id, start, end, days: daysUntil(end, today), status: ahead ? "upcoming" : "renewed" });
+      const result = await setServiceDates(row.id, service.key, dates);
+      if (result.ok) {
+        toast.success(`${row.name} renewed ${ahead ? "in advance " : ""}until ${formatDate(end)}`, {
+          description: ahead ? `Not started until ${formatDate(start)}` : undefined,
+          action: {
+            label: "Undo",
+            onClick: () => setServiceDates(row.id, service.key, { start: row.start ?? null, end: row.end ?? null }),
+          },
+        });
+      }
       else toast.error(result.error);
     });
   }
@@ -88,7 +97,7 @@ export function GroupModal({ panel, today, currency, onClose }) {
       onOpenChange={(next) => !next && onClose()}
       title={panel?.name ?? "Group"}
       description={`${plural(rows.length, "company", "companies")} with a server`}
-      className="max-w-[64rem]"
+      className="max-w-[72rem]"
       autoFocus={false}
     >
       {rows.length ? (
@@ -102,45 +111,53 @@ export function GroupModal({ panel, today, currency, onClose }) {
               <span aria-hidden />
             </li>
 
-            {rows.map((row) => (
-              <li key={row.id} className={cn(grid, "rounded-lg px-2 py-2 transition-colors hover:bg-sunken")}>
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-medium">{row.name}</p>
-                  {row.account && <p className="truncate text-2xs text-ink-3">{row.account}</p>}
-                </div>
+            {rows.map((row) => {
+              const ahead = advanceDates(row.start, row.end, service, today);
+              return (
+                <li key={row.id} className={cn(grid, "rounded-lg px-2 py-2 transition-colors hover:bg-sunken")}>
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-medium">{row.name}</p>
+                    {row.account && <p className="truncate text-2xs text-ink-3">{row.account}</p>}
+                  </div>
 
-                <div className="hidden min-w-0 sm:block">
-                  <p className="truncate text-xs text-ink-2 tabular-nums">{row.end ? formatDate(row.end) : "Not set"}</p>
-                  <p className={cn("truncate text-2xs", tones[row.status] ?? "text-ink-3")}>
-                    {row.days === null ? "No date yet" : relativeDays(row.days)}
-                  </p>
-                </div>
-
-                <StatusBadge status={row.status} className="hidden h-5 px-1.5 text-2xs sm:inline-flex" />
-
-                <div className="min-w-0 text-right">
-                  <p className="truncate text-xs tabular-nums">
-                    {row.price ? formatUsdt(row.usdt) : <span className="text-ink-4">No price</span>}
-                  </p>
-                  {row.gas && (
-                    <p className="truncate text-2xs text-ink-4 tabular-nums">
-                      {formatMoney(row.gas.amount, row.gas.currency)} gas
+                  <div className="hidden min-w-0 sm:block">
+                    <p className="truncate text-xs text-ink-2 tabular-nums">{row.end ? formatDate(row.end) : "Not set"}</p>
+                    <p className={cn("truncate text-2xs", tones[row.status] ?? "text-ink-3")}>
+                      {row.days === null ? "No date yet" : relativeDays(row.days)}
                     </p>
-                  )}
-                </div>
+                  </div>
 
-                <div className="flex items-center justify-end gap-0.5">
-                  {row.hasProviderPassword && <CopyPassword companyId={row.id} kind="provider" />}
-                  {row.hasPassword && <CopyPassword companyId={row.id} />}
-                  <RowAction label="Server renewed today" onClick={() => renew(row)}>
-                    <CalendarCheck />
-                  </RowAction>
-                  <RowAction label="Close and archive" onClick={() => close(row)}>
-                    <Archive />
-                  </RowAction>
-                </div>
-              </li>
-            ))}
+                  <StatusBadge status={row.status} className="hidden h-5 px-1.5 text-2xs sm:inline-flex" />
+
+                  <div className="min-w-0 text-right">
+                    <p className="truncate text-xs tabular-nums">
+                      {row.price ? formatUsdt(row.usdt) : <span className="text-ink-4">No price</span>}
+                    </p>
+                    {row.gas && (
+                      <p className="truncate text-2xs text-ink-4 tabular-nums">
+                        {formatMoney(row.gas.amount, row.gas.currency)} gas
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-0.5">
+                    {row.hasProviderPassword && <CopyPassword companyId={row.id} kind="provider" />}
+                    {row.hasPassword && <CopyPassword companyId={row.id} />}
+                    <RowAction label="Server renewed today" onClick={() => renew(row)}>
+                      <CalendarCheck />
+                    </RowAction>
+                    {ahead && (
+                      <RowAction label="Server renewed in advance" onClick={() => renew(row, ahead)}>
+                        <CalendarClock />
+                      </RowAction>
+                    )}
+                    <RowAction label="Close and archive" onClick={() => close(row)}>
+                      <Archive />
+                    </RowAction>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
 
           <div className="ml-auto w-full rounded-xl bg-sunken p-3 sm:max-w-[34rem]">

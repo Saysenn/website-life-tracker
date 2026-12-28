@@ -1,7 +1,7 @@
 "use client";
 
 import { endOfMonth, parseISO } from "date-fns";
-import { CalendarCheck, CircleCheck } from "lucide-react";
+import { CalendarCheck, CalendarClock, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useOptimistic, useState } from "react";
 import { toast } from "sonner";
@@ -15,7 +15,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { daysUntil, formatDate, relativeDays, toISODate } from "@/lib/dates";
 import { formatMoney, formatTotals, formatUsdt } from "@/lib/money";
 import { totalsOf } from "@/lib/preview";
-import { endFrom, SERVICE_BY_KEY, termOf } from "@/lib/services";
+import { advanceDates, endFrom, SERVICE_BY_KEY, termOf } from "@/lib/services";
 import { cn, plural } from "@/lib/utils";
 
 const WINDOWS = [
@@ -42,14 +42,15 @@ export function PreviewView({ items, today, currency }) {
   const [group, setGroup] = useState("all");
   const [rows, renewRow] = useOptimistic(items, (current, id) => current.filter((item) => item.id !== id));
 
-  function renew(item) {
+  function renew(item, ahead) {
     const service = SERVICE_BY_KEY[item.service];
-    const end = endFrom(service, today, termOf(item.start, item.end, service));
+    const dates = ahead ?? { start: today, end: endFrom(service, today, termOf(item.start, item.end, service)) };
     startTransition(async () => {
       renewRow(item.id);
-      const result = await setServiceDates(item.companyId, item.service, { start: today, end });
+      const result = await setServiceDates(item.companyId, item.service, dates);
       if (result.ok) {
-        toast.success(`${item.company} renewed until ${formatDate(end)}`, {
+        toast.success(`${item.company} renewed ${ahead ? "in advance " : ""}until ${formatDate(dates.end)}`, {
+          description: ahead ? `Not started until ${formatDate(dates.start)}` : undefined,
           action: {
             label: "Undo",
             onClick: () => setServiceDates(item.companyId, item.service, { start: item.start ?? null, end: item.end }),
@@ -118,61 +119,76 @@ export function PreviewView({ items, today, currency }) {
                   <th className={cn(headClass, "hidden w-[11rem] md:table-cell")}>Status</th>
                   <th className={cn(headClass, "hidden w-[13rem] lg:table-cell")}>Payment</th>
                   <th className={cn(headClass, "w-[13rem] text-right")}>Price</th>
-                  <th className={cn(headClass, "w-[7.5rem] text-right")}>Actions</th>
+                  <th className={cn(headClass, "w-[7.5rem] text-right md:w-[12.6rem]")}>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {shown.map((item) => (
-                  <tr key={item.id} className="group">
-                    <td className={cellClass}>
-                      <Link href={`/companies?id=${item.companyId}`} className="block min-w-0">
-                        <p className="truncate font-medium text-ink">{item.company}</p>
-                        <p className="truncate text-xs text-ink-3">{item.account || item.website || item.group}</p>
-                      </Link>
-                    </td>
-                    <td className={cellClass}>
-                      <p className="text-ink tabular-nums">{formatDate(item.end)}</p>
-                      <p className={cn("text-xs", item.days < 0 ? "text-danger" : "text-ink-3")}>{relativeDays(item.days)}</p>
-                    </td>
-                    <td className={cn(cellClass, "hidden md:table-cell")}>
-                      <StatusBadge status={item.status} />
-                    </td>
-                    <td className={cn(cellClass, "hidden text-ink-2 lg:table-cell")}>
-                      <p className="truncate">{item.paymentMethod || "Not set"}</p>
-                      {item.gas && (
-                        <p className="text-xs text-ink-3 tabular-nums">
-                          {formatMoney(item.gas.amount, item.gas.currency)} gas
-                        </p>
-                      )}
-                    </td>
-                    <td className={cn(cellClass, "text-right")}>
-                      {item.price ? (
-                        <>
-                          <p className="text-ink tabular-nums">{formatMoney(item.price.amount, item.price.currency)}</p>
-                          <p className="text-xs text-data tabular-nums">{formatUsdt(item.usdt)}</p>
-                        </>
-                      ) : (
-                        <span className="text-ink-4">No price</span>
-                      )}
-                    </td>
-                    <td className={cn(cellClass, "text-right")}>
-                      <div className="flex items-center justify-end gap-0.5">
-                        {item.hasProviderPassword && <CopyPassword companyId={item.companyId} kind="provider" />}
-                        {item.hasPassword && <CopyPassword companyId={item.companyId} />}
-                        <Tooltip label={`${item.serviceLabel} renewed today`}>
-                          <button
-                            type="button"
-                            aria-label={`Mark ${item.company} renewed today`}
-                            onClick={() => renew(item)}
-                            className="flex size-6.5 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-hover hover:text-ink"
-                          >
-                            <CalendarCheck className="size-[1.4rem]" />
-                          </button>
-                        </Tooltip>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {shown.map((item) => {
+                  const ahead = advanceDates(item.start, item.end, SERVICE_BY_KEY[item.service], today);
+                  return (
+                    <tr key={item.id} className="group">
+                      <td className={cellClass}>
+                        <Link href={`/companies?id=${item.companyId}`} className="block min-w-0">
+                          <p className="truncate font-medium text-ink">{item.company}</p>
+                          <p className="truncate text-xs text-ink-3">{item.account || item.website || item.group}</p>
+                        </Link>
+                      </td>
+                      <td className={cellClass}>
+                        <p className="text-ink tabular-nums">{formatDate(item.end)}</p>
+                        <p className={cn("text-xs", item.days < 0 ? "text-danger" : "text-ink-3")}>{relativeDays(item.days)}</p>
+                      </td>
+                      <td className={cn(cellClass, "hidden md:table-cell")}>
+                        <StatusBadge status={item.status} />
+                      </td>
+                      <td className={cn(cellClass, "hidden text-ink-2 lg:table-cell")}>
+                        <p className="truncate">{item.paymentMethod || "Not set"}</p>
+                        {item.gas && (
+                          <p className="text-xs text-ink-3 tabular-nums">
+                            {formatMoney(item.gas.amount, item.gas.currency)} gas
+                          </p>
+                        )}
+                      </td>
+                      <td className={cn(cellClass, "text-right")}>
+                        {item.price ? (
+                          <>
+                            <p className="text-ink tabular-nums">{formatMoney(item.price.amount, item.price.currency)}</p>
+                            <p className="text-xs text-data tabular-nums">{formatUsdt(item.usdt)}</p>
+                          </>
+                        ) : (
+                          <span className="text-ink-4">No price</span>
+                        )}
+                      </td>
+                      <td className={cn(cellClass, "text-right")}>
+                        <div className="flex flex-wrap items-center justify-end gap-0.5">
+                          {item.hasProviderPassword && <CopyPassword companyId={item.companyId} kind="provider" />}
+                          {item.hasPassword && <CopyPassword companyId={item.companyId} />}
+                          <Tooltip label={`${item.serviceLabel} renewed today`}>
+                            <button
+                              type="button"
+                              aria-label={`Mark ${item.company} renewed today`}
+                              onClick={() => renew(item)}
+                              className="flex size-6.5 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-hover hover:text-ink"
+                            >
+                              <CalendarCheck className="size-[1.4rem]" />
+                            </button>
+                          </Tooltip>
+                          {ahead && (
+                            <Tooltip label={`${item.serviceLabel} renewed in advance`}>
+                              <button
+                                type="button"
+                                aria-label={`Mark ${item.company} renewed in advance`}
+                                onClick={() => renew(item, ahead)}
+                                className="flex size-6.5 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-hover hover:text-ink"
+                              >
+                                <CalendarClock className="size-[1.4rem]" />
+                              </button>
+                            </Tooltip>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             {totals.withoutPrice > 0 && (
