@@ -30,11 +30,12 @@ import { Menu, MenuItem } from "@/components/ui/menu";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
 import { acceptStrayDrops } from "@/lib/stray-drops";
-import { INLINE_TYPES, MAX_MESSAGE, PREVIEW_MAX_BYTES } from "@/lib/transfer/constants";
+import { FILE_RULE, INLINE_TYPES, MAX_MESSAGE, PREVIEW_MAX_BYTES } from "@/lib/transfer/constants";
 import { extensionOf, formatBytes } from "@/lib/tools/files";
 import { cn, plural } from "@/lib/utils";
 import { ProgressBar } from "../drop-zone";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { allowedFiles } from "./allowed";
 import { call } from "./api";
 import { downloadZip } from "./download-zip";
 import { clock, dayLabel, duration } from "./format";
@@ -866,7 +867,7 @@ export function Thread({
     if (seeded.current || !initialFiles?.length) return;
     const timer = setTimeout(() => {
       seeded.current = true;
-      reportAdded(add(initialFiles, filesUrl, chatFiles.current));
+      reportAdded(add(allowedFiles(initialFiles), filesUrl, chatFiles.current));
     }, 0);
     return () => clearTimeout(timer);
   }, [add, initialFiles, filesUrl]);
@@ -888,8 +889,10 @@ export function Thread({
     [],
   );
 
-  const sendFiles = (files) => {
-    if (!canSend || !files?.length) return;
+  const sendFiles = (picked) => {
+    if (!canSend || !picked?.length) return;
+    const files = allowedFiles(picked);
+    if (!files.length) return;
     pinned.current = true;
     reportAdded(add(files, filesUrl, chatFiles.current));
   };
@@ -1111,7 +1114,7 @@ export function Thread({
         <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-data bg-data-soft/90 text-data animate-fade">
           <CloudUpload className="size-[3rem]" strokeWidth={1.5} />
           <p className="mt-2 text-base font-semibold">Drop to send</p>
-          <p className="text-xs">Any file type, up to 2 GB each</p>
+          <p className="text-xs">{FILE_RULE}</p>
         </div>
       )}
     </div>

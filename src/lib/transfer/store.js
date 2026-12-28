@@ -18,13 +18,13 @@ import {
 import {
   CHUNK_SIZE,
   GUEST_QUOTA_BYTES,
-  MAX_FILE_BYTES,
   MAX_MESSAGE,
   MAX_NAME,
   ONLINE_MS,
   RETENTION_MS,
   TRASH_MS,
   TYPING_MS,
+  refusal,
 } from "./constants";
 import { hashToken, randomId, sameText, seal, sealText, selfToken, unseal, unsealText } from "./crypto";
 import { assertRelay, pruneRelay } from "./relay";
@@ -516,7 +516,8 @@ export async function createFile(chat, role, { name, size, type }) {
   assertOpen(chat, role);
   const bytes = Number(size);
   if (!Number.isSafeInteger(bytes) || bytes < 0) throw new HttpError(400, "That file could not be read.");
-  if (bytes > MAX_FILE_BYTES) throw new HttpError(413, "Files can be up to 2 GB each.");
+  const refused = refusal({ name, type, size: bytes });
+  if (refused) throw new HttpError(413, refused);
 
   const [open] = await db
     .select({ total: count() })
@@ -659,6 +660,8 @@ export async function completeFile(file) {
  */
 export async function ingestFile(chat, role, { name, type }, source) {
   assertOpen(chat, role);
+  const refused = refusal({ name, type });
+  if (refused) throw new HttpError(413, refused);
   const [file] = await db
     .insert(transferFiles)
     .values({
@@ -693,7 +696,8 @@ export async function ingestFile(chat, role, { name, type }, source) {
     for await (const piece of source) {
       const bytes = Buffer.from(piece);
       size += bytes.length;
-      if (size > MAX_FILE_BYTES) throw new HttpError(413, "Files can be up to 2 GB each.");
+      const tooBig = refusal({ size });
+      if (tooBig) throw new HttpError(413, tooBig);
       pending.push(bytes);
       pendingBytes += bytes.length;
       while (pendingBytes >= CHUNK_SIZE) await flush(CHUNK_SIZE);

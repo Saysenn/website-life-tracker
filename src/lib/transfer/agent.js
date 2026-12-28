@@ -209,7 +209,7 @@ export const TOOLS = [
   {
     name: "upload_file",
     description:
-      "Sends a file. Without chat_id (or with the Grok chat's own id) it is delivered to the admin in the Grok chat as incoming. With a visitor's chat_id it goes to that visitor as the admin. Give one of source_url (an https link the server downloads, up to 2 GB), content_text (plain text such as a long response, saved as a .md or .txt file, up to 3 MB) or content_base64 (up to 3 MB) with file_name.",
+      "Sends a file. Without chat_id (or with the Grok chat's own id) it is delivered to the admin in the Grok chat as incoming. With a visitor's chat_id it goes to that visitor as the admin. Give one of source_url (an https link the server downloads, up to 25 MB for now, no videos), content_text (plain text such as a long response, saved as a .md or .txt file, up to 3 MB) or content_base64 (up to 3 MB) with file_name.",
     inputSchema: {
       type: "object",
       properties: {

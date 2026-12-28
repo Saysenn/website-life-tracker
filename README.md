@@ -34,7 +34,7 @@ Built with Next.js (App Router, plain JavaScript), Auth.js, Drizzle ORM on SQLit
 * Single admin login with rate limiting
 * File transfer tool: share a private link, then chat live with whoever opens it and swap files of any type both ways
 * Each chat shows the visitor's IP, location and device, with read receipts, typing and online status
-* Files upload in 3 MB parts with progress, speed and time left, retrying any part that fails, up to 2 GB per file
+* Files upload in 3 MB parts with progress, speed and time left, retrying any part that fails, up to 25 MB per file and no videos for now (`MAX_FILE_BYTES` and `ALLOW_VIDEOS` in `src/lib/transfer/constants.js`)
 * Files and messages are encrypted in the database, and a chat with everything in it is deleted 24 hours after it starts
 * New chats, messages and files raise a toast and desktop alert in the app, and an email when you are away
 
@@ -196,7 +196,7 @@ A second server cleans metadata, with the same key: `https://your-app.vercel.app
 
 When the assistant calls `upload_file` or `send_message` without a `chat_id`, it lands in a chat called Grok in your inbox with the usual alerts.
 
-Tools: `get_transfer_link`, `list_chats`, `read_chat`, `send_message`, `upload_file` (from an https link up to 2 GB, or base64 up to 3 MB), `list_files`, `read_file`, `close_chat`, `delete_chat`. The assistant acts as the admin, but only inside file transfer. It cannot open the rest of the site, and the device lock does not apply to it because the token guards it instead. Change the key to cut it off.
+Tools: `get_transfer_link`, `list_chats`, `read_chat`, `send_message`, `upload_file` (from an https link up to 25 MB for now, no videos, or base64 up to 3 MB), `list_files`, `read_file`, `close_chat`, `delete_chat`. The assistant acts as the admin, but only inside file transfer. It cannot open the rest of the site, and the device lock does not apply to it because the token guards it instead. Change the key to cut it off.
 
 ## Scripts
 

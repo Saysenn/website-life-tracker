@@ -8,11 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Tooltip } from "@/components/ui/tooltip";
-import { HOST_NAME, MAX_FILE_BYTES, MAX_MESSAGE, MAX_NAME, RETENTION_DAYS } from "@/lib/transfer/constants";
+import { FILE_RULE, HOST_NAME, MAX_MESSAGE, MAX_NAME, RETENTION_DAYS } from "@/lib/transfer/constants";
 import { formatBytes } from "@/lib/tools/files";
 import { cn, plural } from "@/lib/utils";
 import { DropZone } from "../drop-zone";
 import { chime } from "./alerts";
+import { allowedFiles } from "./allowed";
 import { call } from "./api";
 import { countdown, timeAgo, useNow } from "./format";
 import { DownloadAll, readyCount } from "./download-all";
@@ -43,14 +44,12 @@ function Promises({ className, autoDelete = true }) {
   );
 }
 
-/** Files picked before the chat opens. Anything over the size limit is left out with a note. */
+/** Files picked before the chat opens. Anything the chat does not take is left out with a note. */
 function usePickedFiles() {
   const [files, setFiles] = useState([]);
   const add = (list) => {
-    const picked = Array.from(list);
-    const tooBig = picked.filter((file) => file.size > MAX_FILE_BYTES);
-    if (tooBig.length) toast.error(`${plural(tooBig.length, "file")} over 2 GB left out`);
-    setFiles((current) => [...current, ...picked.filter((file) => file.size <= MAX_FILE_BYTES)]);
+    const picked = allowedFiles(list);
+    setFiles((current) => [...current, ...picked]);
   };
   const remove = (index) => setFiles((current) => current.filter((_, position) => position !== index));
   return { files, add, remove, total: files.reduce((sum, file) => sum + file.size, 0) };
@@ -110,7 +109,7 @@ function Start({ linkKey, autoDelete, onStarted }) {
           </span>
           <h1 className="mt-4 text-2xl font-semibold tracking-tight">Send files securely</h1>
           <p className="mx-auto mt-1 max-w-[38rem] text-sm text-ink-3">
-            Any file type, up to 2 GB each. You can chat while they upload and receive files back.
+            {FILE_RULE} You can chat while they upload and receive files back.
           </p>
         </div>
 
@@ -317,7 +316,7 @@ function Compose({ autoDelete, twoFactor, onStarted }) {
             onFiles={addFiles}
             title="Choose files"
             hint="or drop them here"
-            note="Any file type, up to 2 GB each."
+            note={FILE_RULE}
             compact={files.length > 0}
             className={files.length ? "mt-3" : "mt-3 py-7 sm:py-9"}
           />
