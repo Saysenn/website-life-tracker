@@ -36,7 +36,9 @@ export const GET = route(async (request, { params }) => {
       "Content-Length": String(size),
       "Content-Disposition": contentDisposition(inline ? "inline" : "attachment", file.name),
       "Content-Security-Policy": "default-src 'none'; sandbox",
-      "Cache-Control": "private, no-store",
+      // A stored file never changes, so the browser keeps previews for a day instead of pulling them through
+      // the server on every view. Vercel bills those bytes as Fast Origin Transfer.
+      "Cache-Control": inline ? "private, max-age=86400, immutable" : "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },
   });
